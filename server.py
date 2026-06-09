@@ -10,6 +10,7 @@ APP_DIR = os.path.dirname(os.path.abspath(__file__))
 DRAFTS_DIR = os.path.join(BASE_DIR, "01_Drafts")
 SHOTS_DIR = os.path.join(BASE_DIR, "03_Shots", "epizod_1")
 STORYBOARDS_DIR = os.path.join(BASE_DIR, "04_Storyboards")
+AUTOUNLOAD_MODEL = False  # Включи, если хочешь, чтобы скрипт автоматически выгружал модели из VRAM после инференса
 
 # Укажи точное имя (key/id) твоей модели в LM Studio
 TARGET_MODEL_KEY = "qwen3.6-35b-a3b"
@@ -36,6 +37,8 @@ def normalize_api_url(base_url: str) -> str:
     return base_url
 
 def request_unload(unload_url: str, instance_id: str, headers: dict):
+    if AUTOUNLOAD_MODEL: return {"status": "autounload_disabled"}, {"reason": "AUTOUNLOAD_MODEL is set to False in the script."}    
+
     payloads = [
         {"instance_id": instance_id},
         {"id": instance_id},
@@ -275,6 +278,28 @@ def run_pipeline(draft_filename="ideas_test.md", canvas_name="КР_Эпизод_
         
         with open(md_path_full, "w", encoding="utf-8") as f:
             f.write(md_content)
+
+         # ====================================================================
+        # [НОВОЕ] ГЕНЕРАЦИЯ ГРАФИКИ ЧЕРЕЗ COMFYUI И REALVISXL
+        # ====================================================================
+        img_path_full = os.path.join(SHOTS_DIR, img_filename)
+        
+        # Если картинка уже была сгенерирована ранее, можно пропустить (экономия времени)
+        if not os.path.exists(img_path_full):
+            print(f"[~] Запуск генерации визуала для кадра {sid} через RealVisXL...")
+            from comfy_client import ComfyUIClient
+            comfy = ComfyUIClient(server_address="127.0.0.1:8188")
+            
+            # Передаем чистый извлеченный промпт
+            comfy.generate_image(
+                prompt=prompt, 
+                shot_id=sid, 
+                output_path=img_path_full,
+                model_name="realvisxlV50_v50Bakedvae.safetensors"
+            )
+        else:
+            print(f"[~] Визуал для кадра {sid} уже существует. Пропускаем.")
+        # ====================================================================
 
     print(f"[+] Создано карточек: {len(shots_list)}")
 
