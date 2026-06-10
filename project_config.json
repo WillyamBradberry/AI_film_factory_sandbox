@@ -1,0 +1,24 @@
+{
+  "vault_root": "D:\\projects\\KP\\comic",
+  "target_style": "lineart",
+  "vision_model": "qwen3.6-35b-a3b",
+  "entities": {
+    "Hell-dog-white-lord": {
+      "main_reference": "AI_Film_Factory_Sandbox/02_Database/Characters/attachments/Hell-dog-white-lord.png",
+      "type": "monster"
+    },
+    "Hell-dog-wet-bastard": {
+      "main_reference": "AI_Film_Factory_Sandbox/02_Database/Characters/attachments/Hell-dog-wet-bastard.png",
+      "type": "monster"
+    },
+    "comandante": {
+      "main_reference": "characters/character_sheet/Comandante/Komandante Character Sheet.png",
+      "face_ref": "AI_Film_Factory_Sandbox/02_Database/Characters/attachments/Komandante - real photo.png",
+      "type": "character"
+    },
+    "tor": {
+      "main_reference": "characters/character_sheet/Tor/TOR-main-concept-illustration.png",
+      "type": "character"
+    }
+  }
+}

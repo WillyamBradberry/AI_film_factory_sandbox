@@ -2,6 +2,13 @@
   "obsidian_vault_path": "..",
   "comfyui_api_url": "http://127.0.0.1:8188",
   "lm_studio_api_url": "http://127.0.0.1:1234/v1",
+  "lm_studio_model": "qwen3.6-35b-a3b",
   "gemini_api_key": "AQ.Ab8RN6LihEi_ftl1knMdwF-J1zomcuGHTmwjfIWUggjp7B1odQ",
-  "gemini_model": "gemini-2.5-flash"
+  "gemini_model": "gemini-2.5-flash",
+  "gemini_vision_model": "gemini-2.5-flash",
+  "providers": {
+    "text_generation": "lm_studio",
+    "vision_analysis": "gemini",
+    "use_reasoning": true
+  }
 }

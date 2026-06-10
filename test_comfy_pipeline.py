@@ -61,6 +61,9 @@ def test_two_shots():
         else:
             print(f"[-] Ошибка при генерации кадра {sid}.")
 
+    # Очистка памяти ComfyUI
+    comfy.free_memory()
+
     print("\n[==>] ТЕСТ ЗАВЕРШЕН. Проверьте папки и холст в Obsidian!")
 
 if __name__ == "__main__":
