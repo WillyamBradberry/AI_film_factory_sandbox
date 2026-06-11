@@ -1,132 +1,73 @@
 [
   {
-    "shot_id": 1,
-    "cinematic_description": "...",
-    "reusable_prompt": "[Composition]: ... [Subject]: ... [Enemies]: ... [Style]: ... [Lighting]: ...",
-    "main_characters": [
-      "Команданте",
-      "Мэтт"
-    ],
-    "location": "..."
+    "shot_id": "..."
   },
   {
-    "shot_id": 1,
-    "cinematic_description": "Commandante and Matt walk toward a shelter, AKSU rifle on Commandante's chest, Matt's rifle slung over his back. Mid-shot tracking them as they discuss radio contact.",
-    "reusable_prompt": "[Composition]: Medium tracking shot from behind, walking path leading to distant shelter, urban ruin backdrop.\n\n[Subject]: Команданте, Мэтт.\n\n[Enemies]: none.\n\n[Style]: black and white comic lineart, high contrast, Terminator 1 aesthetic.\n\n[Lighting]: overcast daylight, soft shadows.",
+    "shot_id": "shot_01",
+    "cinematic_description": "Low angle wide shot. Команданте and Мэтт peek from behind rubble, spotting a pack of feral dogs and cats lurking at the end of the ruined alley.",
+    "reusable_prompt": "[Composition]: Low angle wide framing, characters crouched behind debris on left, distant pack visible ahead.\n[Subject]: Команданте, Мэтт\n[Enemies]: mutt-dog-pack, mutt-cat-pack\n[Style]: lineart\n[Lighting]: natural overcast",
     "main_characters": [
       "Команданте",
       "Мэтт"
     ],
-    "location": "Ruined urban street approach"
+    "location": "Ruined apartment alleyway"
   },
   {
-    "shot_id": 2,
-    "cinematic_description": "Over-the-shoulder shot from Commandante’s perspective as they round the building corner. Matt points toward a chaotic brawl of mutants ~30 meters away in an open lot.",
-    "reusable_prompt": "[Composition]: OTS framing, camera pans right around concrete debris, revealing distant mutant skirmish in open ground.\n\n[Subject]: Команданте, Мэтт (pointing).\n\n[Enemies]: none.\n\n[Style]: black and white comic lineart, high contrast, Terminator 1 aesthetic.\n\n[Lighting]: harsh directional sun, deep shadows from rubble.",
+    "shot_id": "shot_02",
+    "cinematic_description": "High bird's eye view. The pair sprints around the building block, pursued by a stretched-out line of dogs and cats. Two more dogs approach from the opposite side.",
+    "reusable_prompt": "[Composition]: High overhead angle, dynamic diagonal movement lines, characters running along debris path with trailing pack behind.\n[Subject]: Команданте, Мэтт\n[Enemies]: mutt-dog-pack, mutt-cat-pack\n[Style]: lineart\n[Lighting]: high contrast daylight",
     "main_characters": [
       "Команданте",
       "Мэтт"
     ],
-    "location": "Corner of ruined apartment building"
+    "location": "Building perimeter chase path"
   },
   {
-    "shot_id": 3,
-    "cinematic_description": "Close-up dynamic action shot. Commandante grabs Мэтт by the shoulder, yanking him behind a collapsed concrete pillar. Mutant silhouettes in background snarl and roar.",
-    "reusable_prompt": "[Composition]: Low-angle close-up, dynamic diagonal composition, Commandante pulling Мэтт behind broken masonry.\n\n[Subject]: Команданте, Мэтт.\n\n[Enemies]: none (implied threat).\n\n[Style]: black and white comic lineart, high contrast, Terminator 1 aesthetic.\n\n[Lighting]: dramatic chiaroscuro, harsh rim light on figures.",
+    "shot_id": "shot_03",
+    "cinematic_description": "Mid-shot tracking frame. Мэтт fires his rifle from the hip while running. A dog leaps toward him, jaw shattered by the round, body frozen mid-air.",
+    "reusable_prompt": "[Composition]: Medium tracking shot at waist level, motion blur lines, character firing weapon off-hip while sprinting right to left.\n[Subject]: Мэтт\n[Enemies]: mutt-dog-leaper\n[Style]: lineart\n[Lighting]: harsh directional sun",
     "main_characters": [
-      "Команданте",
       "Мэтт"
     ],
-    "location": "Behind collapsed concrete pillar"
+    "location": "Alleyway chase route"
   },
   {
-    "shot_id": 4,
-    "cinematic_description": "Wide side-tracking shot. Both run left to right along the building’s rear facade. Entranceways are crushed under twisted rebar and glass. Matt transfers his rifle from back to hands mid-stride.",
-    "reusable_prompt": "[Composition]: Wide horizontal pan, figures moving dynamically past debris-choked doorways, architectural lines leading eye rightward.\n\n[Subject]: Команданте, Мэтт.\n\n[Enemies]: none.\n\n[Style]: black and white comic lineart, high contrast, Terminator 1 aesthetic.\n\n[Lighting]: flat daylight with strong geometric shadows from rubble.",
+    "shot_id": "shot_04",
+    "cinematic_description": "Low angle side profile. Команданте plants hands on a tall wooden fence to boost Мэтт over it, while the pack smashes through the wood behind them.",
+    "reusable_prompt": "[Composition]: Low angle side framing, dynamic leap pose, massive splintering wooden fence in foreground blocking pursuing pack.\n[Subject]: Команданте, Мэтт\n[Enemies]: mutt-dog-pack\n[Style]: lineart\n[Lighting]: natural overcast",
     "main_characters": [
       "Команданте",
       "Мэтт"
     ],
-    "location": "Rear facade of ruined apartment building"
+    "location": "Rural fence barrier"
   },
   {
-    "shot_id": 5,
-    "cinematic_description": "Direct top-down (bird's-eye) view. Two blood-soaked cats and a dog lie motionless in puddles below. Commandante and Мэтт circle the block while three mutated dogs and two cats pursue them from behind, with two more approaching from the opposite flank.",
-    "reusable_prompt": "[Composition]: Straight top-down aerial framing, circular composition showing running path around building perimeter, dead animals centered in foreground.\n\n[Subject]: Команданте, Мэтт.\n\n[Enemies]: мутировавшие-собаки, мутировавшие-кошки.\n\n[Style]: black and white comic lineart, high contrast, Terminator 1 aesthetic.\n\n[Lighting]: harsh overhead sun, stark ink-black blood pools.",
+    "shot_id": "shot_05",
+    "cinematic_description": "Ground level close-up. Мэтт sprints toward a garage, suddenly tripped by a leaping cat. His rifle slides away and an ammo magazine flies from his hand.",
+    "reusable_prompt": "[Composition]: Ground level close framing, chaotic motion blur, character falling backward with debris flying, object trajectory lines emphasized.\n[Subject]: Мэтт\n[Enemies]: mutt-cat-leaper\n[Style]: lineart\n[Lighting]: natural overcast",
     "main_characters": [
-      "Команданте",
       "Мэтт"
     ],
-    "location": "Perimeter of ruined building"
+    "location": "Garage entrance approach"
   },
   {
-    "shot_id": 6,
-    "cinematic_description": "Tight face-to-face confrontation shot. Commandante and Мэтт skid to a halt at the rear corner, rifles raised, staring directly into two charging mutated dogs blocking their path.",
-    "reusable_prompt": "[Composition]: Eye-level medium close-up, symmetrical standoff framing, debris walls closing in on sides.\n\n[Subject]: Команданте, Мэтт.\n\n[Enemies]: мутировавшие-собаки (2).\n\n[Style]: black and white comic lineart, high contrast, Terminator 1 aesthetic.\n\n[Lighting]: high contrast cinematic lighting, sharp highlights on eyes and weapon edges.",
+    "shot_id": "shot_06",
+    "cinematic_description": "Interior medium shot through doorway. Команданте inside a dim bunker corridor, bracing against a heavy steel door as three massive dogs batter it from outside.",
+    "reusable_prompt": "[Composition]: Interior medium framing through doorway, heavy tension pose, character bracing against thick metal door while monstrous shapes press against it from outside.\n[Subject]: Команданте\n[Enemies]: mutt-dog-pack\n[Style]: lineart\n[Lighting]: dim artificial emergency",
     "main_characters": [
-      "Команданте",
-      "Мэтт"
+      "Команданте"
     ],
-    "location": "Dead-end corner of ruined apartment building rear facade"
+    "location": "Bunker entry corridor"
   },
   {
-    "shot_id": 1,
-    "cinematic_description": "Commandante and Matt walk toward a shelter, AKSU rifle on Commandante's chest, Matt's rifle slung over his back. Mid-shot tracking them as they discuss radio contact.",
-    "reusable_prompt": "[Composition]: Medium tracking shot from behind, walking path leading to distant shelter, urban ruin backdrop.\n\n[Subject]: Команданте, Мэтт.\n\n[Enemies]: none.\n\n[Style]: black and white comic lineart, high contrast, Terminator 1 aesthetic.\n\n[Lighting]: overcast daylight, soft shadows.",
+    "shot_id": "shot_07",
+    "cinematic_description": "Wide interior shot. Команданте and Тор stand in a sunlit workshop room as a ladder descends from the ceiling. Behind a heavy curtain, Лара peeks out.",
+    "reusable_prompt": "[Composition]: Wide interior framing, characters looking toward right side of frame, hanging curtain partially drawn back to reveal small figure standing in shadows.\n[Subject]: Команданте, Тор, Лара\n[Enemies]: none\n[Style]: lineart\n[Lighting]: warm natural window light",
     "main_characters": [
       "Команданте",
-      "Мэтт"
+      "Тор",
+      "Лара"
     ],
-    "location": "Ruined urban street approach"
-  },
-  {
-    "shot_id": 2,
-    "cinematic_description": "Over-the-shoulder shot from Commandante’s perspective as they round the building corner. Matt points toward a chaotic brawl of mutants ~30 meters away in an open lot.",
-    "reusable_prompt": "[Composition]: OTS framing, camera pans right around concrete debris, revealing distant mutant skirmish in open ground.\n\n[Subject]: Команданте, Мэтт (pointing).\n\n[Enemies]: none.\n\n[Style]: black and white comic lineart, high contrast, Terminator 1 aesthetic.\n\n[Lighting]: harsh directional sun, deep shadows from rubble.",
-    "main_characters": [
-      "Команданте",
-      "Мэтт"
-    ],
-    "location": "Corner of ruined apartment building"
-  },
-  {
-    "shot_id": 3,
-    "cinematic_description": "Close-up dynamic action shot. Commandante grabs Мэтт by the shoulder, yanking him behind a collapsed concrete pillar. Mutant silhouettes in background snarl and roar.",
-    "reusable_prompt": "[Composition]: Low-angle close-up, dynamic diagonal composition, Commandante pulling Мэтт behind broken masonry.\n\n[Subject]: Команданте, Мэтт.\n\n[Enemies]: none (implied threat).\n\n[Style]: black and white comic lineart, high contrast, Terminator 1 aesthetic.\n\n[Lighting]: dramatic chiaroscuro, harsh rim light on figures.",
-    "main_characters": [
-      "Команданте",
-      "Мэтт"
-    ],
-    "location": "Behind collapsed concrete pillar"
-  },
-  {
-    "shot_id": 4,
-    "cinematic_description": "Wide side-tracking shot. Both run left to right along the building’s rear facade. Entranceways are crushed under twisted rebar and glass. Matt transfers his rifle from back to hands mid-stride.",
-    "reusable_prompt": "[Composition]: Wide horizontal pan, figures moving dynamically past debris-choked doorways, architectural lines leading eye rightward.\n\n[Subject]: Команданте, Мэтт.\n\n[Enemies]: none.\n\n[Style]: black and white comic lineart, high contrast, Terminator 1 aesthetic.\n\n[Lighting]: flat daylight with strong geometric shadows from rubble.",
-    "main_characters": [
-      "Команданте",
-      "Мэтт"
-    ],
-    "location": "Rear facade of ruined apartment building"
-  },
-  {
-    "shot_id": 5,
-    "cinematic_description": "Direct top-down (bird's-eye) view. Two blood-soaked cats and a dog lie motionless in puddles below. Commandante and Мэтт circle the block while three mutated dogs and two cats pursue them from behind, with two more approaching from the opposite flank.",
-    "reusable_prompt": "[Composition]: Straight top-down aerial framing, circular composition showing running path around building perimeter, dead animals centered in foreground.\n\n[Subject]: Команданте, Мэтт.\n\n[Enemies]: мутировавшие-собаки, мутировавшие-кошки.\n\n[Style]: black and white comic lineart, high contrast, Terminator 1 aesthetic.\n\n[Lighting]: harsh overhead sun, stark ink-black blood pools.",
-    "main_characters": [
-      "Команданте",
-      "Мэтт"
-    ],
-    "location": "Perimeter of ruined building"
-  },
-  {
-    "shot_id": 6,
-    "cinematic_description": "Tight face-to-face confrontation shot. Commandante and Мэтт skid to a halt at the rear corner, rifles raised, staring directly into two charging mutated dogs blocking their path.",
-    "reusable_prompt": "[Composition]: Eye-level medium close-up, symmetrical standoff framing, debris walls closing in on sides.\n\n[Subject]: Команданте, Мэтт.\n\n[Enemies]: мутировавшие-собаки (2).\n\n[Style]: black and white comic lineart, high contrast, Terminator 1 aesthetic.\n\n[Lighting]: high contrast cinematic lighting, sharp highlights on eyes and weapon edges.",
-    "main_characters": [
-      "Команданте",
-      "Мэтт"
-    ],
-    "location": "Dead-end corner of ruined apartment building rear facade"
+    "location": "Abandoned workshop interior"
   }
 ]

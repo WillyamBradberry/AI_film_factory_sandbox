@@ -17,6 +17,18 @@ from typing import Optional
 class CharacterRegistry:
     """Реестр персонажей и монстров с загрузкой описаний из базы."""
 
+    # Таблица транслитерации: латиница → кириллица
+    _TRANSLIT_TABLE = {
+        "tor": "тор",
+        "komandante": "команданте",
+        "komendant": "команданте",
+        "kreker": "крекер",
+        "devochka": "девочка",
+        "girl": "девочка",
+        "aleksei": "алексей",
+        "smirnov": "смирнов",
+    }
+
     def __init__(self, base_dir: str):
         """
         Args:
@@ -228,27 +240,68 @@ class CharacterRegistry:
         normalized = re.sub(r"[\s\-_]+", " ", normalized)
         return normalized
 
-    def get_character_description(self, name: str) -> Optional[str]:
-        """Возвращает описание персонажа по имени."""
+    def _transliterate(self, name: str) -> str:
+        """Пытается транслитерировать латинское имя в кириллицу."""
         normalized = self._normalize_name(name)
-        return self._character_descriptions.get(normalized)
+        return self._TRANSLIT_TABLE.get(normalized, name)
+
+    def get_character_description(self, name: str) -> Optional[str]:
+        """Возвращает описание персонажа по имени.
+
+        Сначала ищет по прямому совпадению (нормализованному).
+        Если не находит — пробует транслитерацию латиницы → кириллицу.
+        """
+        normalized = self._normalize_name(name)
+        desc = self._character_descriptions.get(normalized)
+        if desc:
+            return desc
+        # Fallback: транслитерация
+        translit = self._transliterate(name)
+        if translit != normalized:
+            return self._character_descriptions.get(translit)
+        return None
 
     def get_monster_description(self, name: str) -> Optional[str]:
         """Возвращает описание монстра по имени."""
         normalized = self._normalize_name(name)
-        return self._monster_descriptions.get(normalized)
+        desc = self._monster_descriptions.get(normalized)
+        if desc:
+            return desc
+        # Fallback: транслитерация
+        translit = self._transliterate(name)
+        if translit != normalized:
+            return self._monster_descriptions.get(translit)
+        return None
 
     def get_description(self, name: str) -> Optional[str]:
-        """Возвращает описание (персонажа или монстра) по имени."""
+        """Возвращает описание (персонажа или монстра) по имени.
+
+        Порядок поиска:
+        1. Прямое совпадение в персонажах
+        2. Транслитерация в персонажах
+        3. Прямое совпадение в монстрах
+        4. Транслитерация в монстрах
+        """
         desc = self.get_character_description(name)
         if desc:
             return desc
         return self.get_monster_description(name)
 
     def get_character_image_path(self, name: str) -> Optional[str]:
-        """Возвращает путь к изображению персонажа."""
+        """Возвращает путь к изображению персонажа.
+
+        Сначала ищет по прямому совпадению (нормализованному).
+        Если не находит — пробует транслитерацию латиницы → кириллицу.
+        """
         normalized = self._normalize_name(name)
-        return self._character_images.get(normalized)
+        img = self._character_images.get(normalized)
+        if img:
+            return img
+        # Fallback: транслитерация
+        translit = self._transliterate(name)
+        if translit != normalized:
+            return self._character_images.get(translit)
+        return None
 
     def list_characters(self) -> list[str]:
         """Возвращает список всех доступных имён персонажей."""

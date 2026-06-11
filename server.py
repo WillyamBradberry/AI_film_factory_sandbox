@@ -9,6 +9,7 @@ from lm_studio_client import LMStudioClient
 from model_unloader import ModelUnloader
 from reference_manager import ReferenceManager
 from style_loader import load_style_from_template
+from prompt_builder import PromptBuilder
 
 # --- КОНФИГУРАЦИЯ ПУТЕЙ И МОДЕЛЕЙ ---
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -262,6 +263,10 @@ def run_pipeline(draft_filename=None):
     else:
         print("[~] ComfyUI не требуется для текущей конфигурации. Пропуск проверки.")
 
+    # Инициализируем PromptBuilder для сборки финальных промптов
+    prompt_builder = PromptBuilder(BASE_DIR, config)
+    print(f"[+] PromptBuilder инициализирован для сборки финальных промптов")
+
     for shot in shots_list:
         if not isinstance(shot, dict):
             continue
@@ -269,23 +274,31 @@ def run_pipeline(draft_filename=None):
         sid = shot.get("shot_id") or shot.get("id") or "000"
         desc = shot.get("description") or shot.get("cinematic_description") or "Нет описания"
 
-        prompt = ""
-        known_keys = ["prompt", "reusable_prompt", "midjourney_prompt", "flux_prompt", "visual_prompt", "image_prompt"]
-        for k in known_keys:
-            if shot.get(k):
-                prompt = str(shot.get(k)).strip()
-                break
-        if not prompt:
-            for key, value in shot.items():
-                if isinstance(value, str) and ("lineart style" in value.lower() or "comic book" in value.lower()):
-                    prompt = value.strip()
-                    break
-        if not prompt or prompt == "```text":
-            prompt = f"(lineart style, comic book sketch) cinematic shot of scene, highly detailed"
+        # --- НОВОЕ: Собираем финальный промпт через PromptBuilder ---
+        # PromptBuilder сам подставит описания персонажей из CharacterRegistry,
+        # стиль из styles_registry.json и шаблон сцены из scene_templates.json
+        final_prompt = comfy.build_prompt_from_shot(
+            shot_data=shot,
+            base_dir=BASE_DIR,
+            config=config,
+        )
+        final_negative = comfy.get_negative_prompt(
+            base_dir=BASE_DIR,
+            config=config,
+        )
 
-        desc = inject_entity_prompts(desc, ref_manager)
-        prompt = inject_entity_prompts(prompt, ref_manager)
+        if not final_prompt or final_prompt == "```text":
+            final_prompt = f"(lineart style, comic book sketch) cinematic shot of scene, highly detailed"
 
+        # --- НОВОЕ: Получаем референсные изображения персонажей ---
+        chars_for_prompt = shot.get("main_characters") or shot.get("characters") or []
+        ref_images = comfy.get_reference_images(
+            characters=chars_for_prompt if isinstance(chars_for_prompt, list) else [],
+            base_dir=BASE_DIR,
+            config=config,
+        )
+
+        # --- Формируем YAML для кадра ---
         chars_raw = shot.get("characters") or shot.get("main_characters") or []
         location = shot.get("location") or "Неизвестно"
 
@@ -303,6 +316,16 @@ def run_pipeline(draft_filename=None):
 
         yaml_characters = "".join(yaml_lines) if yaml_lines else " []"
 
+        # --- Добавляем референсные изображения в YAML ---
+        yaml_references = ""
+        if ref_images:
+            ref_yaml_lines = []
+            for ref_path in ref_images:
+                # Преобразуем абсолютный путь в относительный для Obsidian
+                rel_path = os.path.relpath(ref_path, BASE_DIR)
+                ref_yaml_lines.append(f'\n  - "{rel_path}"')
+            yaml_references = "".join(ref_yaml_lines)
+
         md_filename = f"shot_{sid}.md"
         img_filename = f"shot_{sid}_lineart.jpg"
         md_path_full = os.path.join(shots_dir, md_filename)
@@ -315,14 +338,19 @@ def run_pipeline(draft_filename=None):
             f'characters:{yaml_characters}',
             f'location: "{location}"',
             'style: "lineart"',
+            f'final_prompt: "{final_prompt[:100].strip()}..."',
+        ]
+        if yaml_references:
+            lines.append(f'reference_images:{yaml_references}')
+        lines += [
             "---",
             "",
             "### 🎬 Режиссерское описание",
             desc,
             "",
-            "### ✏️ Reusable Prompt",
+            "### ✏️ Собранный финальный промпт",
             "```text",
-            prompt,
+            final_prompt,
             "```",
             "",
             "### 🖼️ Визуализация кадра",
@@ -339,7 +367,7 @@ def run_pipeline(draft_filename=None):
 
             print(f"[~] [ComfyUI] Generating image for frame {sid}...")
             comfy.generate_image(
-                prompt=prompt,
+                prompt=final_prompt,
                 shot_id=sid,
                 output_path=img_path_full,
                 model_name=TARGET_GRAPHICS_MODEL,
