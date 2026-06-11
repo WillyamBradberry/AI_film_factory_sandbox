@@ -175,31 +175,47 @@ class DirectorAgent:
             "Your output must start with [ and end with ]"
             )
 
-        return base_instruction
+        # Добавляем явный запрет на рассуждения в начало инструкции
+        no_reasoning_prefix = (
+            "IMPORTANT: Do NOT think out loud. Do NOT explain your reasoning process. "
+            "Do NOT write any preambles like 'Here's a thinking process' or 'Let me analyze'. "
+            "Do NOT include any text before the JSON array. "
+            "Start your response IMMEDIATELY with a JSON array: [{...}]. "
+            "Any text before the JSON array will be discarded.\n\n"
+        )
+
+        return no_reasoning_prefix + base_instruction
 
     def _build_prompt_format_block(self) -> str:
-        """Возвращает STRICT FORMAT блок для reusable_prompt."""
+        """Возвращает STRICT FORMAT блок для reusable_prompt.
+
+        КЛЮЧЕВОЕ ИЗМЕНЕНИЕ: убрано требование дублировать полные описания
+        персонажей в каждом кадре. Вместо этого модель должна указывать
+        только имена персонажей, а полные описания берутся из REFERENCE блока.
+        Это экономит токены и устраняет дублирование.
+        """
         return """
 
 ### STRICT FORMAT for reusable_prompt
-The reusable_prompt field in each shot MUST use the following section-based structure.
-Each section is a bracketed header followed by a detailed description on the SAME line or next line.
-This structure OVERRIDES any single-line "Output Format Template" mentioned elsewhere.
+The reusable_prompt field in each shot MUST use the following concise section-based structure.
+DO NOT duplicate full character descriptions - only reference character names.
 
 STRUCTURE:
-[Composition & Scene]: framing, camera angle, action description, background/environment details.
+[Composition]: framing, camera angle, action description, background/environment details. Keep concise.
 
-[Subject - {Character Name}]: Full detailed visual description of the character. Include age, build, hair, beard, facial expression, clothing, gear, weapons. Use the exact details from the provided REFERENCE: Character visual descriptions block above.
+[Subject]: Character name(s) only (e.g., "Komandante, Tor"). DO NOT write full descriptions - they are in REFERENCE block.
 
-[Enemies - {Name}]: (ONLY if monsters/enemies appear in this shot) Full detailed visual description of the monsters. Use the exact details from the provided REFERENCE: Monster visual descriptions block above.
+[Enemies]: Monster/enemy name(s) only if present (e.g., "hell-dog-white-death"). DO NOT write full descriptions.
 
-[Art Style]: (will be added separately - leave empty or write "see style template")
+[Style]: Brief style note (e.g., "black and white comic lineart, high contrast").
 
-[Lighting & Color]: (will be added separately - leave empty or write "see style template")
+[Lighting]: Brief lighting note (e.g., "harsh neon glow, cinematic contrast").
 
 IMPORTANT:
-- Use the REFERENCE character/monster descriptions to ensure visual consistency across shots.
-- Do NOT append any technical metadata (CFG scale, inference steps, etc.) to the output. Output ONLY the JSON array.
+- Reference character/monster names from the REFERENCE blocks above for visual consistency.
+- Keep reusable_prompt under 150 words total.
+- Do NOT append any technical metadata (CFG scale, inference steps, etc.).
+- Output ONLY the JSON array, no extra text.
 """
 
     def build_system_instruction_for(self, draft_text: str | None) -> str:

@@ -9,6 +9,8 @@
   "lm_studio_model": "qwen3.6-35b-a3b",
   "lm_studio_path": "D:\\programs\\LM Studio\\LM Studio.exe",
   "auto_start_lm_studio": true,
+  "lm_studio_max_tokens": 24000,
+  "lm_studio_max_tokens_reasoning": 32000,
   "gemini_api_key": "AQ.Ab8RN6LihEi_ftl1knMdwF-J1zomcuGHTmwjfIWUggjp7B1odQ",
   "gemini_model": "gemini-2.5-flash",
   "gemini_vision_model": "gemini-2.5-flash",

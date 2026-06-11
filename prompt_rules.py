@@ -43,7 +43,17 @@ class PromptRuleSet:
         # Constraints"). Теперь берём только применимую часть файла правил.
         core_constraints = self.get_section("Core Model Constraints")
 
+        # Добавляем явный запрет на рассуждения
+        no_reasoning = (
+            "IMPORTANT: Do NOT think out loud. Do NOT explain your reasoning process. "
+            "Do NOT write any preambles like 'Here's a thinking process' or 'Let me analyze'. "
+            "Do NOT include any text before the JSON array. "
+            "Start your response IMMEDIATELY with a JSON array: [{...}]. "
+            "Any text before the JSON array will be discarded."
+        )
+
         parts = [
+            no_reasoning,
             "You are an expert AI Film Director and Storyboard Artist.",
             f"Use the prompt rules from '{self.name}' to generate storyboard shot descriptions and reusable prompts for {target_style} lineart.",
             "Answer ONLY with a valid JSON array of objects. No prose, no explanations.",

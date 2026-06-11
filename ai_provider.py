@@ -57,23 +57,21 @@ class LLMProvider:
         Алгоритм:
         1. Удалить <think>...</think> блоки
         2. Удалить сиротский </think>
-        3. Найти первый не-секционный '[' (за которым не следует заглавная буква
-           и двоеточие — признак секции) или '{'
-        4. Если ничего не найдено — вернуть текст как есть
+        3. Удалить явные преамбулы типа "Here's a thinking process:"
+        4. Найти первый '[' (начало JSON массива) или '{' (начало JSON объекта)
+        5. Если ничего не найдено — вернуть текст как есть
         """
         if not text:
             return text
 
         import re
 
-        # 1. Удаляем <think>...</think> и сиротский </think>
+        # 1. Удаляем <think>...</think> блоки и сиротский </think>
         text = re.sub(r'<think>.*?</think>', '', text, flags=re.DOTALL)
         text = text.replace('</think>', '')
 
-        # 2. Удаляем "Here's a thinking process:" вместе со всем содержимым до
-        #    тех пор, пока не встретится JSON-подобная структура или конец текста.
-        #    Более надёжный подход: просто ищем точку входа в JSON.
-        #    Но сначала удаляем явную преамбулу, если она есть.
+        # 2. Удаляем "Here's a thinking process:" и подобные преамбулы
+        #    до первого вхождения JSON-подобной структуры
         text = re.sub(
             r"Here's a thinking process:.*?(?=\[\s*\{)",
             '',
@@ -87,41 +85,46 @@ class LLMProvider:
             flags=re.DOTALL | re.IGNORECASE,
         )
 
-        # 3. Ищем начало JSON: либо '[', либо '{'
-        #    Для массива: первый '[' который не внутри заголовка [Section - ...]
-        #    Для объекта: первый '{'
+        # 3. Удаляем любые другие преамбулы до JSON
+        #    Ищем паттерны вроде "I'll analyze...", "Let me think...", etc.
+        text = re.sub(
+            r"(?:I'll|Let me|Let's|I will|I need to|Okay|Alright|Sure|Here is|Here's).+?(?=\[\s*\{|\s*\[)",
+            '',
+            text,
+            flags=re.DOTALL | re.IGNORECASE,
+        )
+
+        # 4. Ищем начало JSON: либо '[', либо '{'
+        #    Важно: ищем именно начало JSON массива/объекта, а не секционные заголовки
         best_idx = -1
 
-        # Ищем '{'
+        # Ищем '{' (начало JSON объекта)
         brace_idx = text.find('{')
         if brace_idx != -1:
             best_idx = brace_idx
 
-        # Ищем первый '[' который не является секционным заголовком
-        # Секционные заголовки: [Something - Something] или [Something]:
-        bracket_idx = -1
+        # Ищем '[' (начало JSON массива)
+        # Находим ВСЕ вхождения '[' и проверяем, является ли каждое началом JSON
         for m in re.finditer(r'\[', text):
             pos = m.start()
-            # Проверяем, не похож ли этот '[' на секционный заголовок
-            # (например [Composition & Scene], [Subject - name], [Enemies - name])
-            rest = text[pos + 1:]
+            # Проверяем, не похож ли этот '[' на секционный заголовок внутри промпта
+            # Секционные заголовки: [Something - Something] или [Something]:
+            rest = text[pos + 1:pos + 50]  # Берём первые 50 символов после '['
             section_match = re.match(
-                r'(?:Composition|Subject|Enemies|Art Style|Lighting|Colors?)\b',
+                r'(?:Composition|Subject|Enemies|Art Style|Lighting|Colors?|Core Subject|Background)\s*[\-&]',
                 rest,
                 re.IGNORECASE,
             )
             if not section_match:
-                bracket_idx = pos
-                break
-
-        if bracket_idx != -1:
-            if best_idx == -1 or bracket_idx < best_idx:
-                best_idx = bracket_idx
+                # Это похоже на начало JSON массива
+                if best_idx == -1 or pos < best_idx:
+                    best_idx = pos
+                break  # Берём первое подходящее вхождение
 
         if best_idx != -1:
             return text[best_idx:].strip()
 
-        # 4. Если JSON не найден, но есть другой '[' — берём с первого
+        # 5. Fallback: если JSON не найден, но есть '[' или '{'
         fallback_idx = text.find('[')
         if fallback_idx != -1:
             return text[fallback_idx:].strip()
