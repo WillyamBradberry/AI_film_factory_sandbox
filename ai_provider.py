@@ -7,34 +7,16 @@ from io import BytesIO
 
 
 class LLMProvider:
-    """Универсальный LLM-провайдер для Gemini и LM Studio.
-
-    Поддерживает:
-    - Генерацию текста (Gemini или LM Studio)
-    - Анализ изображений / Vision (Gemini или LM Studio)
-    - Reasoning в LM Studio (Qwen)
-
-    Провайдер для каждого типа задачи выбирается из конфига:
-        config["providers"]["text_generation"]  — "gemini" | "lm_studio"
-        config["providers"]["vision_analysis"]  — "gemini" | "lm_studio"
-        config["providers"]["use_reasoning"]    — bool
-    """
+    """Универсальный LLM-провайдер для Gemini и LM Studio."""
 
     def __init__(self, config: dict):
-        """
-        Args:
-            config: Словарь конфигурации с ключами:
-                - gemini_api_key, gemini_model, gemini_vision_model
-                - lm_studio_api_url, lm_studio_model
-                - providers: { text_generation, vision_analysis, use_reasoning }
-        """
         self.config = config
 
     # ── Утилиты ─────────────────────────────────────────────────────
 
     @staticmethod
     def _encode_image(image_path: str, max_size: int = 1024) -> tuple[str, str]:
-        """Кодирует изображение в base64. Возвращает (base64_string, mime_type)."""
+        """Кодирует изображение в base64."""
         img = Image.open(image_path)
         w, h = img.size
         if max(w, h) > max_size:
@@ -64,21 +46,15 @@ class LLMProvider:
 
     @staticmethod
     def _strip_thinking_content(text: str) -> str:
-        """Вырезает thinking/reasoning контент из ответа модели.
-
-        Qwen3 модели иногда выводят thinking-process прямо в content:
-        - "Here's a thinking process:..." до начала JSON
-        - "<think>...</think>" теги
-        - "**Analyze User Input:**..." перед JSON
-        """
+        """Вырезает thinking/reasoning контент из ответа модели."""
         if not text:
             return text
 
-        # Убираем <think>...</think> блоки
         import re
         text = re.sub(r'<think>.*?</think>', '', text, flags=re.DOTALL)
+        text = re.sub(r'Here\'s a thinking process:.*?(?=\[)', '', text, flags=re.DOTALL | re.IGNORECASE)
+        text = re.sub(r'\*\*Analyze User Input:.*?(?=\[)', '', text, flags=re.DOTALL | re.IGNORECASE)
 
-        # Ищем начало JSON массива [ или объекта {
         for marker in ['[', '{']:
             idx = text.find(marker)
             if idx != -1:
@@ -115,7 +91,7 @@ class LLMProvider:
             }],
             "generationConfig": {
                 "response_mime_type": "application/json",
-                "maxOutputTokens": 8064,
+                "maxOutputTokens": int(self.config.get("gemini_max_output_tokens", 32768)),
                 "temperature": 0.7
             }
         }
@@ -169,15 +145,20 @@ class LLMProvider:
 
     # ── LM Studio: текст ────────────────────────────────────────────
 
-    def _call_lm_studio_text(self, system_instruction: str, prompt: str) -> str | None:
-        """Отправляет текстовый запрос в LM Studio (с поддержкой reasoning).
+    def _call_lm_studio_text(self, system_instruction: str, prompt: str, force_no_reasoning: bool = False) -> str | None:
+        """Отправляет текстовый запрос в LM Studio.
 
-        Если первый запрос с reasoning не помещается в контекст (finish_reason='length',
-        content пуст), автоматически делает повторный запрос БЕЗ reasoning.
+        КЛЮЧЕВОЕ ИЗМЕНЕНИЕ: для storyboard generation reasoning ОТКЛЮЧАЕТСЯ
+        принудительно, т.к. он съедает 60-70% контекста и приводит к обрыву JSON.
         """
         url = self._get_lm_studio_chat_url()
         model = str(self.config.get("lm_studio_model", "qwen3.6-35b-a3b")).strip()
+
+        # ПРИНУДИТЕЛЬНО отключаем reasoning для storyboard — он бесполезен и вреден
         use_reasoning = self.config.get('providers', {}).get('use_reasoning', True)
+        if force_no_reasoning:
+            use_reasoning = False
+            print("[~] Reasoning принудительно отключён для storyboard generation")
 
         def _do_request(enable_reasoning: bool) -> tuple[str | None, str | None]:
             """Отправляет запрос. Возвращает (content, finish_reason)."""
@@ -188,7 +169,11 @@ class LLMProvider:
                     {"role": "user", "content": prompt}
                 ],
                 "temperature": 0.7,
-                # "max_tokens": 20480
+                # УВЕЛИЧИЛИ max_tokens: 32000 для reasoning (лимит модели), 24000 без
+                "max_tokens": int(self.config.get(
+                    "lm_studio_max_tokens_reasoning" if enable_reasoning else "lm_studio_max_tokens",
+                    32000 if enable_reasoning else 24000,
+                )),
             }
             if not enable_reasoning:
                 payload["reasoning"] = False
@@ -219,7 +204,6 @@ class LLMProvider:
         content, finish_reason = _do_request(use_reasoning)
 
         if content:
-            # Вырезаем thinking-контент если модель вывела его в content
             cleaned = self._strip_thinking_content(content)
             if cleaned:
                 return cleaned
@@ -257,11 +241,10 @@ class LLMProvider:
     # ── LM Studio: Vision ───────────────────────────────────────────
 
     def _call_lm_studio_vision(self, image_path: str, system_instruction: str) -> str | None:
-        """Отправляет изображение в Vision-модель LM Studio (например, Qwen)."""
+        """Отправляет изображение в Vision-модель LM Studio."""
         url = self._get_lm_studio_chat_url()
         model = str(self.config.get("lm_studio_model", "qwen3.6-35b-a3b")).strip()
 
-        # Проверка: доступен ли LM Studio
         try:
             health = requests.get(f"{self.config.get('lm_studio_api_url', 'http://127.0.0.1:1234/v1').rstrip('/v1')}/v1/models", timeout=5)
             if health.status_code != 200:
@@ -275,7 +258,6 @@ class LLMProvider:
             print(f"[-] LM Studio недоступен: {e}")
             return None
 
-        # Кодируем изображение
         if not os.path.exists(image_path):
             print(f"[-] Файл изображения не найден: {image_path}")
             return None
@@ -295,7 +277,7 @@ class LLMProvider:
                 }
             ],
             "temperature": 0.7,
-            # "max_tokens": 20480
+            "max_tokens": int(self.config.get("lm_studio_max_tokens_vision", 4096)),
         }
 
         headers = {"Content-Type": "application/json"}
@@ -310,7 +292,6 @@ class LLMProvider:
             msg = response.json()["choices"][0]["message"]
             content = msg.get("content", "").strip()
             if not content:
-                # Для Vision не используем reasoning_content как ответ
                 print("[-] Vision-модель вернула пустой content.")
                 return None
             return self._clean_markdown_block(content)
@@ -321,15 +302,14 @@ class LLMProvider:
     # ── Публичные методы ────────────────────────────────────────────
 
     def generate_text(self, system_instruction: str, prompt: str) -> str | None:
-        """Генерирует текст, используя провайдер из config['providers']['text_generation'].
-
-        Поддерживаемые режимы:
-          - "gemini": только Gemini
-          - "lm_studio": только LM Studio
-          - "gemini_fallback": сначала Gemini, при ошибке — LM Studio
-        """
+        """Генерирует текст. Для storyboard ПРИНУДИТЕЛЬНО отключает reasoning."""
         provider = self.config.get("providers", {}).get("text_generation", "gemini")
         use_fallback = provider == "gemini_fallback"
+
+        # Определяем, это storyboard generation или нет
+        # Heuristic: если в prompt есть "shot" или "scene" — это storyboard
+        is_storyboard = any(kw in prompt.lower() for kw in ["shot", "scene", "storyboard", "кадр"])
+        force_no_reasoning = is_storyboard  # ПРИНУДИТЕЛЬНО отключаем для storyboard
 
         if provider == "gemini" or use_fallback:
             print("[+] Используется Gemini API (текст)...")
@@ -342,8 +322,8 @@ class LLMProvider:
             print("[~] Gemini не ответил (ошибка/недоступен). Переключаюсь на LM Studio...")
 
         if provider == "lm_studio" or use_fallback:
-            print("[+] Используется LM Studio (текст, reasoning)...")
-            result = self._call_lm_studio_text(system_instruction, prompt)
+            print("[+] Используется LM Studio (текст)...")
+            result = self._call_lm_studio_text(system_instruction, prompt, force_no_reasoning=force_no_reasoning)
             if result:
                 return result
 
@@ -353,7 +333,7 @@ class LLMProvider:
         return None
 
     def analyze_image(self, image_path: str, system_instruction: str) -> str | None:
-        """Анализирует изображение, используя провайдер из config['providers']['vision_analysis']."""
+        """Анализирует изображение."""
         provider = self.config.get("providers", {}).get("vision_analysis", "lm_studio")
 
         if provider == "gemini":

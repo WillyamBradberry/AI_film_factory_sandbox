@@ -1,0 +1,588 @@
+import json
+import os
+import re
+from ai_provider import LLMProvider
+from model_unloader import ModelUnloader
+from prompt_rules import PromptRulesRegistry
+
+
+def _next_shot_id(last_id):
+    """Возвращает следующий shot_id, сохраняя формат (число или строку с padding)."""
+    if isinstance(last_id, int):
+        return last_id + 1
+    s = str(last_id)
+    digits = re.search(r"\d+", s)
+    if not digits:
+        return s
+    num = int(digits.group()) + 1
+    width = len(digits.group())
+    return s[:digits.start()] + str(num).zfill(width) + s[digits.end():]
+
+
+def split_draft_into_scenes(draft_text: str) -> list[str]:
+    """Разбивает черновик на сцены по Markdown-заголовкам.
+
+    Использует регулярное выражение r'\\n(?=#{1,3}\\s)' для разделения.
+    Удаляет пустые чанки. Если заголовков нет, возвращает [draft_text].
+    """
+    scenes = re.split(r'\n(?=#{1,3}\s)', draft_text)
+    scenes = [s.strip() for s in scenes if s.strip()]
+    return scenes if scenes else [draft_text]
+
+
+class DirectorAgent:
+    def __init__(self, config, base_dir=None):
+        self.config = config
+        self.llm = LLMProvider(config)
+        self.base_dir = base_dir or os.path.dirname(os.path.abspath(__file__))
+        self.prompt_rules = PromptRulesRegistry(config, self.base_dir)
+        self.rule_set = self.prompt_rules.get_rule_set()
+        self._base_instruction = self._build_base_instruction()
+        self.system_instruction = self.build_system_instruction_for(None)
+
+    def _load_entity_type_from_file(self, content: str) -> str | None:
+        """Извлекает type из frontmatter .md файла."""
+        match = re.search(r"^---\s*\n.*?\btype:\s*\"?([^\"]+)\"?\s*\n", content, re.MULTILINE | re.DOTALL)
+        if match:
+            return match.group(1).strip().lower()
+        return None
+
+    def _load_descriptions(self, type_filter: str, relevant_text: str | None = None) -> list[tuple[str, str]]:
+        """Загружает описания сущностей указанного типа из descriptions/.
+
+        Args:
+            type_filter: "character" или "monster".
+            relevant_text: Если указан, возвращаются только записи, чьё entity_name
+                          присутствует в relevant_text (регистронезависимая проверка).
+
+        Returns:
+            Список кортежей (entity_name, body) для запрошенного типа.
+        """
+        descriptions_dir = os.path.normpath(
+            os.path.join(self.base_dir, "..", "02_Database", "Characters", "descriptions")
+        )
+        if not os.path.isdir(descriptions_dir):
+            return []
+
+        result = []
+        for filename in sorted(os.listdir(descriptions_dir)):
+            if not filename.lower().endswith(".md"):
+                continue
+            filepath = os.path.join(descriptions_dir, filename)
+            try:
+                with open(filepath, "r", encoding="utf-8") as f:
+                    content = f.read()
+            except Exception as e:
+                print(f"[-] Ошибка чтения {filename}: {e}")
+                continue
+
+            # Детекция типа: frontmatter + эвристика по имени файла
+            entity_type = self._load_entity_type_from_file(content)
+            name_lower = filename.lower()
+            is_monster_by_name = any(kw in name_lower for kw in ["monster", "enemy", "hell", "hell-dog", "hell_dog"])
+
+            if type_filter == "character":
+                # Пропускаем, если frontmatter говорит "monster"
+                if entity_type == "monster":
+                    continue
+                # Если тип не указан — пропускаем только если имя похоже на монстра
+                if entity_type is None and is_monster_by_name:
+                    continue
+                # В остальных случаях (type: character или type не указан + не монстр) — включаем
+            elif type_filter == "monster":
+                if not (entity_type == "monster" or is_monster_by_name):
+                    continue
+
+            # Извлекаем имя из frontmatter (name: ...) или имени файла
+            name_match = re.search(r"^---\s*\n.*?\bname:\s*\"?([^\"]+)\"?\s*\n", content, re.MULTILINE)
+            entity_name = name_match.group(1).strip() if name_match else os.path.splitext(filename)[0]
+
+            # Фильтрация по relevance
+            if relevant_text is not None:
+                if entity_name.lower() not in relevant_text.lower():
+                    continue
+
+            # Извлекаем описание (текст после frontmatter, вне ```-блоков)
+            body = re.sub(r"^---\s*\n.*?\n---\s*\n", "", content, flags=re.DOTALL)
+            # Убираем Obsidian-вставки ![[...]]
+            body = re.sub(r"!\[\[.*?\]\]", "", body)
+            body = body.strip()
+
+            if body:
+                result.append((entity_name, body))
+
+        return result
+
+    def _load_character_descriptions(self, relevant_text: str | None = None) -> str:
+        """Загружает описания персонажей (type: character) из descriptions/.
+
+        Args:
+            relevant_text: Если указан, включает только персонажей, чьё имя
+                          присутствует в relevant_text.
+
+        Returns:
+            Текстовый блок для добавления в system instruction.
+        """
+        descriptions = self._load_descriptions("character", relevant_text)
+        if not descriptions:
+            return ""
+
+        blocks = [f"=== {name} ===\n{body}" for name, body in descriptions]
+        combined = "\n\n".join(blocks)
+        print(f"[+] Загружено описаний персонажей: {len(blocks)}")
+        return f"\n\n### REFERENCE: Character visual descriptions\nUse the following descriptions for character consistency:\n\n{combined}"
+
+    def _load_monster_descriptions(self, relevant_text: str | None = None) -> str:
+        """Загружает описания монстров (type: monster или файлы с monster/enemy в названии) из descriptions/.
+
+        Args:
+            relevant_text: Если указан, включает только монстров, чьё имя
+                          присутствует в relevant_text.
+
+        Returns:
+            Текстовый блок для добавления в system instruction.
+        """
+        descriptions = self._load_descriptions("monster", relevant_text)
+        if not descriptions:
+            return ""
+
+        blocks = [f"=== {name} ===\n{body}" for name, body in descriptions]
+        combined = "\n\n".join(blocks)
+        print(f"[+] Загружено описаний монстров: {len(blocks)}")
+        return f"\n\n### REFERENCE: Monster visual descriptions\nUse the following descriptions for monster visual consistency when monsters appear in a shot:\n\n{combined}"
+
+    def _build_base_instruction(self) -> str:
+        """Строит статическую часть system instruction: правила форматирования,
+        строгий формат reusable_prompt, но без описаний персонажей/монстров.
+        """
+        base_instruction = ""
+        if self.rule_set:
+            base_instruction = self.rule_set.build_storyboard_system_instruction(
+                target_style=self.config.get("target_style", "lineart")
+            )
+        else:
+            base_instruction = (
+                "You are an expert AI Film Director and Storyboard Artist. Your job is to adapt a raw story/idea "
+                "into a highly cinematic, beat-by-beat shot list for a comic/graphic novel or film storyboard.\n\n"
+                "For each shot, you must generate:\n"
+                "1. Shot ID (e.g., '001', '002').\n"
+                "2. Cinematic Description (action, framing, camera angle, lighting, emotions).\n"
+                "3. Reusable prompt for generation. It must be in English, descriptive, "
+                "and focus on anatomical correctness, specific gear, and character consistency.\n"
+            "4. characters — list of character names involved in the shot.\n"
+            "5. location — name of the location.\n\n"
+            "CRITICAL: You must output ONLY a valid JSON array of objects. No prose, no conversation. "
+            "Your output must start with [ and end with ]"
+            )
+
+        # --- СТРОГИЙ ФОРМАТ ДЛЯ reusable_prompt ---
+        prompt_format_block = """
+
+### STRICT FORMAT for reusable_prompt
+The reusable_prompt field in each shot MUST use the following section-based structure.
+Each section is a bracketed header followed by a detailed description on the SAME line or next line.
+This structure OVERRIDES any single-line "Output Format Template" mentioned elsewhere.
+
+STRUCTURE:
+[Composition & Scene]: framing, camera angle, action description, background/environment details.
+
+[Subject - {Character Name}]: Full detailed visual description of the character. Include age, build, hair, beard, facial expression, clothing, gear, weapons. Use the exact details from the provided REFERENCE: Character visual descriptions block above.
+
+[Enemies - {Name}]: (ONLY if monsters/enemies appear in this shot) Full detailed visual description of the monsters. Use the exact details from the provided REFERENCE: Monster visual descriptions block above.
+
+[Art Style]: (will be added separately - leave empty or write "see style template")
+
+[Lighting & Color]: (will be added separately - leave empty or write "see style template")
+
+IMPORTANT:
+- Use the REFERENCE character/monster descriptions to ensure visual consistency across shots.
+- Do NOT append any technical metadata (CFG scale, inference steps, etc.) to the output. Output ONLY the JSON array.
+"""
+        base_instruction += prompt_format_block
+
+        return base_instruction
+
+    def build_system_instruction_for(self, draft_text: str | None) -> str:
+        """Собирает полную system instruction: base + описания, отфильтрованные по draft_text.
+
+        Args:
+            draft_text: Текст черновика для фильтрации описаний. Если None,
+                       загружаются все описания (без фильтрации).
+        """
+        instruction = self._base_instruction
+
+        char_block = self._load_character_descriptions(relevant_text=draft_text)
+        if char_block:
+            instruction += char_block
+
+        monster_block = self._load_monster_descriptions(relevant_text=draft_text)
+        if monster_block:
+            instruction += monster_block
+
+        return instruction
+
+    def _extract_json_snippet(self, text: str) -> str:
+        """Пытается извлечь JSON-переменную из ответа LLM, даже если вокруг есть пояснения."""
+        text = text.strip()
+
+        if hasattr(self.llm, '_clean_markdown_block'):
+            text = self.llm._clean_markdown_block(text)
+
+        # Если ответ уже валидный JSON
+        if text.startswith('[') or text.startswith('{'):
+            return text
+
+        # Ищем JSON-массив внутри текста
+        start = text.find('[')
+        end = text.rfind(']')
+        if start != -1 and end != -1 and end > start:
+            return text[start:end + 1]
+
+        # Ищем JSON-объект внутри текста
+        start = text.find('{')
+        end = text.rfind('}')
+        if start != -1 and end != -1 and end > start:
+            return text[start:end + 1]
+
+        return text
+
+    def _extract_complete_json_prefix(self, text: str) -> str | None:
+        """Возвращает максимально полный корректный JSON-префикс из текста.
+
+        Корректно обрабатывает оборванный JSON: незавершённые строки,
+        скобки. Переносы строк внутри строк заменяет на пробел.
+        Использует стек для правильного закрытия вложенных структур.
+        """
+        text = text.strip()
+        if not text or not (text.startswith('[') or text.startswith('{')):
+            return None
+
+        stack = []  # стек открывающих скобок: '[' или '{'
+        in_string = False
+        escaped = False
+        result_chars = []
+        last_valid_break = None  # последняя позиция, где JSON был валидным
+
+        for ch in text:
+            if in_string:
+                if escaped:
+                    escaped = False
+                    result_chars.append(ch)
+                elif ch == '\\':
+                    escaped = True
+                    result_chars.append(ch)
+                elif ch == '"':
+                    in_string = False
+                    result_chars.append(ch)
+                elif ch in '\r\n':
+                    result_chars.append(' ')
+                else:
+                    result_chars.append(ch)
+            else:
+                if ch == '"':
+                    in_string = True
+                elif ch == '{':
+                    stack.append('}')
+                elif ch == '[':
+                    stack.append(']')
+                elif ch == '}':
+                    if stack and stack[-1] == '}':
+                        stack.pop()
+                        if not stack:
+                            last_valid_break = len(result_chars) + 1  # +1 because we're about to add ch
+                    else:
+                        break  # несоответствие скобок — обрываем
+                elif ch == ']':
+                    if stack and stack[-1] == ']':
+                        stack.pop()
+                        if not stack:
+                            last_valid_break = len(result_chars) + 1
+                    else:
+                        break
+                result_chars.append(ch)
+
+        text = ''.join(result_chars)
+
+        # Если есть last_valid_break — используем его как границу
+        if last_valid_break is not None:
+            prefix = text[:last_valid_break]
+            # Убираем лишние запятые перед закрытием
+            import re
+            prefix = re.sub(r',\s*$', '', prefix)
+            return prefix
+
+        # Закрываем незавершённую строку
+        if in_string:
+            text = text + '"'
+
+        # Закрываем незавершённые скобки в правильном порядке
+        if stack:
+            for bracket in reversed(stack):
+                text = text + bracket
+
+        # Убираем запятые перед последней закрывающей скобкой
+        # (могли остаться от незавершённых полей объекта)
+        import re
+        # Ищем последнюю закрывающую скобку
+        last_close = max(text.rfind('}'), text.rfind(']'))
+        if last_close >= 1:
+            # Убираем запятые и пробелы между последним значением и скобкой
+            before = text[:last_close]
+            after = text[last_close:]
+            before = re.sub(r',\s*$', '', before)
+            text = before + after
+            # Проверяем, что получилось хоть что-то осмысленное
+            try:
+                json.loads(text)
+                return text
+            except json.JSONDecodeError:
+                repaired = self._truncate_incomplete_tail(text)
+                if repaired:
+                    return repaired
+                # Если первый символ '[' — пытаемся вернуть пустой массив
+                if text.startswith('['):
+                    return '[]'
+                return '{}'
+
+        return None
+
+    def _truncate_incomplete_tail(self, text: str) -> str | None:
+        """Обрезает повреждённый хвост JSON и пытается закрыть структуру."""
+        import re
+
+        text = text.rstrip()
+        if not text:
+            return None
+
+        # Убираем незавершённое ключевое или строковое поле в конце
+        text = re.sub(r',\s*"[^"]*$', '', text)
+        text = re.sub(r'"[^"]*$', '"', text)
+
+        # Закрываем незавершённые конструкции
+        quotes = text.count('"') - text.count('\\"')
+        if quotes % 2 == 1:
+            text += '"'
+
+        open_brackets = text.count('[') - text.count(']')
+        open_braces = text.count('{') - text.count('}')
+        if open_braces > 0:
+            text += '}' * open_braces
+        if open_brackets > 0:
+            text += ']' * open_brackets
+
+        text = re.sub(r',\s*(\]|\})', r'\1', text)
+        try:
+            return text if json.loads(text) is not None else None
+        except Exception:
+            return None
+
+    def _parse_json_response(self, result: str) -> object | None:
+        shots, _truncated = self._parse_json_response_with_status(result)
+        return shots
+
+    def _parse_json_response_with_status(self, result: str) -> tuple[object | None, bool]:
+        """Парсит JSON-ответ модели.
+
+        Возвращает (parsed, was_truncated):
+        - parsed: распарсенный объект (может быть неполным списком) или None.
+        - was_truncated: True, если для парсинга пришлось обрезать/чинить
+          оборванный хвост ответа (то есть модель, скорее всего, не закончила
+          и есть смысл запросить продолжение).
+        """
+        if not result:
+            return None, False
+
+        try:
+            return json.loads(result), False
+        except json.JSONDecodeError as e1:
+            cleaned = self._extract_json_snippet(result)
+            if cleaned != result:
+                try:
+                    return json.loads(cleaned), False
+                except json.JSONDecodeError as e2:
+                    print(f"[-] Ошибка парсинга очищенного JSON: {e2}")
+                    print(f"    Очищенный ответ: {cleaned[:200]}")
+
+            prefix = self._extract_complete_json_prefix(cleaned if cleaned else result)
+            if prefix and prefix != result:
+                try:
+                    return json.loads(prefix), True
+                except json.JSONDecodeError as e3:
+                    print(f"[-] Ошибка парсинга JSON из исправленного префикса: {e3}")
+                    print(f"    Исправленный префикс: {prefix[:200]}")
+
+            print(f"[-] Ошибка парсинга JSON из ответа LLM: {e1}")
+            print(f"    Ответ начинается с: {result[:200]}")
+            return None, False
+
+    def analyze_draft_with_fallback(self, draft_text, max_continuations: int = 3,
+                                    system_instruction_override: str | None = None):
+        """Анализирует черновик, при необходимости докручивая обрезанный JSON.
+
+        Если ответ модели обрывается посередине JSON-массива (типичная
+        ситуация при нехватке max_tokens на больших черновиках), мы не
+        выбрасываем уже сгенерированные кадры, а просим модель ПРОДОЛЖИТЬ
+        с следующего shot_id, передавая ей в контекст только хвост уже
+        полученных кадров (а не весь накопленный список — иначе промпт
+        будет расти линейно с каждым продолжением).
+
+        Args:
+            draft_text: Текст черновика для анализа.
+            max_continuations: Максимальное количество продолжений.
+            system_instruction_override: Если указан, используется вместо
+                                        self.system_instruction или вычисленного
+                                        через build_system_instruction_for(draft_text).
+        """
+        print("[+] Разбор текста через LLMProvider...")
+        all_shots: list = []
+        prompt = draft_text
+
+        if system_instruction_override is not None:
+            system = system_instruction_override
+        else:
+            system = self.build_system_instruction_for(draft_text)
+
+        for attempt in range(max_continuations + 1):
+            result = self.llm.generate_text(system, prompt)
+            if not result:
+                if attempt == 0:
+                    print("[-] Первичный провайдер вернул ошибку.")
+                    return None
+                print("[-] Провайдер не ответил на запрос продолжения. "
+                      "Возвращаю кадры, собранные до этого момента.")
+                break
+
+            shots, was_truncated = self._parse_json_response_with_status(result)
+
+            if shots is None:
+                if attempt == 0:
+                    print("[~] Ответ не был валидным JSON. Пробую запросить модель еще раз с уточнением...")
+                    retry_instruction = (
+                        "The previous response was not valid JSON. "
+                        "Please respond again with ONLY a valid JSON array of shot objects, "
+                        "and do not include any explanations, markdown, or extra text."
+                    )
+                    prompt = f"{draft_text}\n\n{retry_instruction}"
+                    continue
+                print("[-] Ответ на продолжение не удалось распарсить. "
+                      "Возвращаю кадры, собранные до этого момента.")
+                break
+
+            if not isinstance(shots, list):
+                # Модель вернула не массив (например, единственный объект) —
+                # дальше продолжать некуда, отдаём как есть.
+                return shots if not all_shots else all_shots
+
+            all_shots.extend(shots)
+
+            if not was_truncated:
+                # Модель сама завершила список — больше ничего не просим.
+                break
+
+            if attempt >= max_continuations:
+                print(f"[~] Достигнут лимит продолжений ({max_continuations}). "
+                      f"Возвращаю {len(all_shots)} собранных кадров.")
+                break
+
+            print(f"[~] Ответ обрезан, собрано {len(all_shots)} кадров. "
+                  f"Запрашиваю продолжение (попытка {attempt + 1}/{max_continuations})...")
+
+            last_shot = all_shots[-1]
+            last_id = last_shot.get("shot_id", len(all_shots)) if isinstance(last_shot, dict) else len(all_shots)
+            tail_context = json.dumps(all_shots[-2:], ensure_ascii=False)
+
+            prompt = (
+                f"{draft_text}\n\n"
+                f"You already generated shots up to shot_id={last_id} in a previous response. "
+                f"For continuity, here are the last generated shot(s):\n{tail_context}\n\n"
+                f"Continue generating the REMAINING shots starting from shot_id={_next_shot_id(last_id)}. "
+                f"Do NOT repeat shots already generated. "
+                f"Output ONLY a valid JSON array of the new shot objects, starting with [ and ending with ]."
+            )
+
+        if not all_shots:
+            print("[-] Не удалось получить ни одного кадра.")
+            return None
+
+        return all_shots
+
+    def analyze_draft_chunked(self, draft_text, scene_char_threshold: int = 2500) -> list | None:
+        """Анализирует черновик по сценам, разбивая по Markdown-заголовкам.
+
+        Если размер черновика <= scene_char_threshold или количество сцен <= 1,
+        просто делегирует analyze_draft_with_fallback().
+
+        Иначе обрабатывает каждую сцену отдельно с собственным system instruction,
+        отфильтрованным по тексту сцены, и нумерацией shot_id от последнего кадра
+        предыдущей сцены.
+
+        Args:
+            draft_text: Текст черновика.
+            scene_char_threshold: Порог размера в символах для прямого вызова без чанков.
+
+        Returns:
+            list[dict] со всеми кадрами или None, если ни одна сцена не дала результата.
+        """
+        if len(draft_text) <= scene_char_threshold:
+            return self.analyze_draft_with_fallback(draft_text)
+
+        scenes = split_draft_into_scenes(draft_text)
+        if len(scenes) <= 1:
+            return self.analyze_draft_with_fallback(draft_text)
+
+        print(f"[~] Черновик разбит на {len(scenes)} сцен по заголовкам")
+
+        all_shots: list = []
+        last_shot_id = None
+
+        for i, scene_text in enumerate(scenes):
+            print(f"[~] Обрабатываю сцену {i + 1}/{len(scenes)} ({len(scene_text)} символов)...")
+
+            # Формируем промпт с инструкцией по нумерации
+            if last_shot_id is not None:
+                next_id = _next_shot_id(last_shot_id)
+                prompt = (
+                    f"{scene_text}\n\n"
+                    f"Start generating shot_id numbering from {next_id}. "
+                    f"Do NOT reuse shot IDs already generated. "
+                    f"Output ONLY a valid JSON array of shot objects, starting with [ and ending with ]."
+                )
+            else:
+                prompt = scene_text
+
+            # Строим system instruction, отфильтрованный по тексту сцены
+            scene_system = self.build_system_instruction_for(scene_text)
+
+            result = self.analyze_draft_with_fallback(
+                prompt,
+                system_instruction_override=scene_system
+            )
+
+            if result and isinstance(result, list):
+                print(f"[~] Сцена {i + 1}: получено {len(result)} кадров")
+                all_shots.extend(result)
+                # Обновляем last_shot_id из последнего кадра
+                last_shot = result[-1]
+                if isinstance(last_shot, dict):
+                    sid = last_shot.get("shot_id")
+                    if sid is not None:
+                        last_shot_id = sid
+            else:
+                print(f"[-] Сцена {i + 1}: не удалось получить кадры, пропускаю")
+
+        if not all_shots:
+            print("[-] Ни одна сцена не дала результата.")
+            return None
+
+        print(f"[+] Всего собрано кадров: {len(all_shots)}")
+        return all_shots
+
+    def unload_model(self):
+        """Выгружает модель из VRAM через ModelUnloader."""
+        from lm_studio_client import LMStudioClient
+        lm_studio = LMStudioClient(
+            base_url=self.config.get("lm_studio_api_url", "http://localhost:1234")
+        )
+        unloader = ModelUnloader(lm_studio)
+        result = unloader.free_vram()
+        return result["success"]

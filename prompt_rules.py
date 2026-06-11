@@ -33,24 +33,26 @@ class PromptRuleSet:
         return self.sections.get(self._normalize_heading(heading), default)
 
     def build_storyboard_system_instruction(self, target_style: str = "lineart") -> str:
+        # ВАЖНО: раньше сюда вставлялся self.content целиком (весь файл правил),
+        # включая его собственные секции "Output Format Template" и
+        # "Technical Metadata" — они описывают ОДНОСТРОЧНЫЙ формат промпта и
+        # просьбу дописывать CFG/Steps в конце ответа. Это конфликтует с
+        # требованием "только JSON" и со СТРУКТУРОЙ reusable_prompt из
+        # director_agent (см. STRICT FORMAT блок), а также задваивало правила
+        # длины/запрещённых токенов (они уже перечислены в "Core Model
+        # Constraints"). Теперь берём только применимую часть файла правил.
+        core_constraints = self.get_section("Core Model Constraints")
+
         parts = [
             "You are an expert AI Film Director and Storyboard Artist.",
             f"Use the prompt rules from '{self.name}' to generate storyboard shot descriptions and reusable prompts for {target_style} lineart.",
             "Answer ONLY with a valid JSON array of objects. No prose, no explanations.",
             "Each object must include: shot_id, cinematic_description, reusable_prompt, main_characters, location.",
-            "Follow these model-specific prompt rules without exceptions:",
-            self.content,
         ]
 
-        output_template = self.get_section("Output Format Template")
-        if output_template:
-            parts.append("Use this output format template:")
-            parts.append(output_template)
-
-        prohibited = self.get_section("Prohibited Tokens (Strict Ban List)")
-        if prohibited:
-            parts.append("Do not include any prohibited tokens:")
-            parts.append(prohibited)
+        if core_constraints:
+            parts.append("Follow these model-specific prompt rules without exceptions:")
+            parts.append(core_constraints)
 
         return "\n\n".join(p for p in parts if p)
 
