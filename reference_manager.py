@@ -2,17 +2,34 @@ import os
 import json
 import re
 import base64
-import requests
 from PIL import Image
-from lm_studio_client import LMStudioClient
+from ai_provider import LLMProvider
+from prompt_rules import PromptRulesRegistry
 
 
 class ReferenceManager:
-    def __init__(self, config_path="project_config.json"):
+    def __init__(self, config_path=None):
+        if config_path is None:
+            config_path = os.path.join(os.path.dirname(__file__), "project_config.json")
         with open(config_path, "r", encoding="utf-8") as f:
-            self.config = json.load(f)
-        self.vault_root = self.config["vault_root"]
-        self.lm_studio = LMStudioClient()
+            project_config = json.load(f)
+
+        self.vault_root = project_config["vault_root"]
+        self.config = self._merge_app_config(project_config)
+        self.prompt_rules = PromptRulesRegistry(self.config, self.vault_root)
+        self.llm = LLMProvider(self.config)
+
+    def _merge_app_config(self, project_config: dict) -> dict:
+        app_config_path = os.path.join(os.path.dirname(__file__), "config.json")
+        if os.path.exists(app_config_path):
+            try:
+                with open(app_config_path, "r", encoding="utf-8") as f:
+                    app_config = json.load(f)
+                merged = {**project_config, **app_config}
+                return merged
+            except Exception:
+                pass
+        return project_config
 
     def get_absolute_path(self, relative_path):
         """Конвертирует обсидиановский путь в абсолютный на диске"""
@@ -50,29 +67,86 @@ class ReferenceManager:
         img.save(buf, format=fmt, quality=85)
         return base64.b64encode(buf.getvalue()).decode('utf-8')
 
+    @staticmethod
+    def _clean_markdown_block(text: str) -> str:
+        result = text.strip()
+        if result.startswith("```"):
+            lines = result.splitlines()
+            if lines[-1].strip() == "```":
+                lines = lines[1:-1]
+            else:
+                lines = lines[1:]
+            result = "\n".join(lines).strip()
+        return result
+
+    def _find_card_path(self, entity_key: str) -> str | None:
+        cards_dir = os.path.join(
+            self.vault_root,
+            "AI_Film_Factory_Sandbox",
+            "02_Database",
+            "Characters"
+        )
+        if not os.path.isdir(cards_dir):
+            return None
+
+        pretty_name = "-".join([word.capitalize() for word in entity_key.split("-")])
+        direct_path = os.path.join(cards_dir, f"{pretty_name}.md")
+        if os.path.exists(direct_path):
+            return direct_path
+
+        normalized = entity_key.lower().replace("_", "-").replace(" ", "-")
+        for filename in os.listdir(cards_dir):
+            if not filename.lower().endswith(".md"):
+                continue
+            name = os.path.splitext(filename)[0].lower()
+            if name == normalized or name.replace("_", "-") == normalized or normalized in name or name in normalized:
+                return os.path.join(cards_dir, filename)
+
+        return None
+
+    @staticmethod
+    def _extract_prompt_from_markdown(content: str, headings: list[str] | None = None) -> str | None:
+        if headings is None:
+            headings = [
+                r"###\s*✏️\s*Оптимизированный Flux2 Lineart Промпт",
+                r"###\s*✏️\s*Optimized Flux2 Lineart Prompt",
+                r"###\s*✏️\s*Reusable Prompt",
+                r"###\s*✏️\s*Optimized Prompt",
+                r"###\s*✏️\s*Flux2 Prompt",
+                r"###\s*✏️\s*Prompt",
+            ]
+
+        for heading in headings:
+            pattern = rf"{heading}\s*\n```(?:text)?\n(.*?)\n```"
+            match = re.search(pattern, content, re.DOTALL | re.IGNORECASE)
+            if match:
+                return match.group(1).strip()
+
+        # Fallback: первый подходящий блок кода без строгого заголовка
+        fallback = re.search(r"```(?:text)?\n(.*?)\n```", content, re.DOTALL | re.IGNORECASE)
+        if fallback:
+            return fallback.group(1).strip()
+
+        return None
+
     def get_prompt_from_card(self, entity_key: str) -> str | None:
-        """Извлекает оптимизированный Flux2-промпт из .md карточки персонажа.
+        """Извлекает оптимизированный промпт из .md карточки персонажа.
 
         Ищет файл по шаблону: {vault_root}/AI_Film_Factory_Sandbox/02_Database/Characters/{Pretty-name}.md
         где Pretty-name = capitalize каждого сегмента entity_key через дефис.
 
-        Возвращает текст из блока ```text ... ``` (после заголовка Flux2 Lineart Промпт),
-        или None если файл/блок не найден.
+        Поддерживает несколько вариантов заголовков:
+            - ✏️ Оптимизированный Flux2 Lineart Промпт
+            - ✏️ Reusable Prompt
+            - ✏️ Optimized Flux2 Lineart Prompt
+            - ✏️ Optimized Prompt
+            - ✏️ Flux2 Prompt
+
+        Если указанный заголовок не найден, возвращает первый код-блок `text` в файле.
         """
-        # Строим имя файла: "hell-dog-white-death" -> "Hell-dog-white-death.md"
-        pretty_name = "-".join([word.capitalize() for word in entity_key.split("-")])
-        card_filename = f"{pretty_name}.md"
-
-        card_path = os.path.join(
-            self.vault_root,
-            "AI_Film_Factory_Sandbox",
-            "02_Database",
-            "Characters",
-            card_filename
-        )
-
-        if not os.path.exists(card_path):
-            print(f"[!] Карточка для сущности {entity_key} не найдена: {card_path}")
+        card_path = self._find_card_path(entity_key)
+        if not card_path:
+            print(f"[!] Карточка для сущности {entity_key} не найдена.")
             return None
 
         try:
@@ -82,18 +156,12 @@ class ReferenceManager:
             print(f"[-] Ошибка чтения карточки {card_path}: {e}")
             return None
 
-        # Ищем блок ```text ... ``` после заголовка Flux2 Lineart Промпт
-        # Шаблон: ### ✏️ Оптимизированный Flux2 Lineart Промпт\n\`\`\`text\n(.*?)\n\`\`\`
-        pattern = r"### ✏️ Оптимизированный Flux2 Lineart Промпт\s*\n```text\n(.*?)\n```"
-        match = re.search(pattern, content, re.DOTALL)
-        if not match:
-            print(f"[!] Не найден блок промпта в карточке {card_filename}")
+        prompt_text = self._extract_prompt_from_markdown(content)
+        if not prompt_text:
+            print(f"[!] Не найден промпт в карточке {os.path.basename(card_path)}")
             return None
 
-        prompt_text = match.group(1).strip()
-        if prompt_text:
-            print(f"[+] Injecting optimized prompt for {entity_key}")
-
+        print(f"[+] Injecting optimized prompt for {entity_key} from {os.path.basename(card_path)}")
         return prompt_text
 
     def adapt_reference_via_vision(self, entity_key):
@@ -117,108 +185,31 @@ class ReferenceManager:
         sdxl_prompt = self.extract_png_prompt(main_ref)
         sdxl_context = f"\nOriginal reference prompt (SDXL tags used previously):\n{sdxl_prompt}" if sdxl_prompt else ""
 
-        # 2. Формируем системный промпт в зависимости от типа сущности
-        if entity_data["type"] == "monster":
-            system_instruction = (
-                "You are a lead VFX Art Director and horror anatomy expert. "
-                "Analyze the provided reference image of a mutated monster dog. "
-                "Your task is to translate and adapt this entity description for the Flux2 image generation model.\n\n"
-                "Flux2 requires a detailed, descriptive, natural language sentence structure instead of chaotic tags. "
-                "Describe its aggressive body anatomy, unique mutations (fur color, jaw deformations, exposed tissue, oozing wounds, glowing or empty eyes), "
-                "and ensure the prompt conveys absolute brutal horror (body horror, aggressive stance, snarling, vicious posture).\n\n"
-                "Crucially, embed these style constraints directly into the description: 'black and white comic book lineart style, clean ink contours, stark high contrast sketch'.\n\n"
-                "Output ONLY the final optimized English prompt inside a markdown code block or as a plain single paragraph. No introductory text, no conversational chitchat."
-            )
-        else:
-            system_instruction = (
-                "You are a cinematic concept artist. Analyze the character reference image. "
-                "Describe the character's face, features, expression, clothing, and tactical gear in meticulous detail for Flux2 consistency.\n\n"
-                "Crucially, embed these style constraints directly into the description: 'black and white comic book lineart style, clean ink contours, stark high contrast sketch'.\n\n"
-                "Output ONLY the final optimized English prompt. No conversational chitchat."
-            )
-
         if not os.path.exists(abs_main_path):
             print(f"[-] Файл изображения не найден: {abs_main_path}")
             return None
 
-        # Определяем правильный формат в зависимости от расширения
-        ext = os.path.splitext(abs_main_path)[1].lower()
-        mime_type = "image/png" if ext == ".png" else "image/jpeg"
-
-        base64_image = self.encode_image_base64(abs_main_path)
-
-        # Строим иверенную структуру сообщений
-        messages = [
-            {
-                "role": "system",
-                "content": system_instruction
-            },
-            {
-                "role": "user",
-                "content": [
-                    {
-                        "type": "text",
-                        "text": f"Entity Key: {entity_key}{sdxl_context}\nExtract and rewrite the prompt based on this image asset:"
-                    },
-                    {
-                        "type": "image_url",
-                        "image_url": {
-                            "url": f"data:{mime_type};base64,{base64_image}"
-                        }
-                    }
-                ]
-            }
-        ]
-
-        url = "http://localhost:1234/v1/chat/completions"
-
-        # Предварительная проверка: доступен ли LM Studio
-        if not self.lm_studio.is_available():
-            print("[-] LM Studio не запущен или недоступен на localhost:1234. Запустите LM Studio и загрузите vision-модель.")
+        rule_set = self.prompt_rules.get_rule_set(self.config.get("default_prompt_rule_set"))
+        if not rule_set:
+            print("[-] Набор правил промптов не загружен. Проверьте config.json или project_config.json.")
             return None
 
-        # Берём модель из конфига (по умолчанию qwen3.6-35b-a3b) и проверяем, загружена ли она
-        selected_model = self.config.get("vision_model", "qwen3.6-35b-a3b")
-        available = self.lm_studio.get_available_models()
-        print(f"[~] Доступные модели в LM Studio: {available}")
-        if selected_model not in available:
-            print(f"[-] Модель {selected_model} не найдена среди загруженных в LM Studio.")
-            print(f"    Загрузите {selected_model} и повторите попытку.")
+        system_instruction = rule_set.build_vision_system_instruction(
+            entity_type=entity_data.get("type", "character"),
+            entity_key=entity_key,
+            extra_context=sdxl_context
+        )
+
+        print(f"[~] [Vision] Отправка запроса для сущности [{entity_key}] через провайдера {self.config.get('providers', {}).get('vision_analysis', 'lm_studio')}...")
+        response_text = self.llm.analyze_image(abs_main_path, system_instruction)
+        if not response_text:
+            print("[-] Не удалось получить от Vision-провайдера ответ на оптимизированный промпт.")
             return None
 
-        print(f"[+] Выбрана модель для Vision: {selected_model}")
+        flux_prompt = self._clean_markdown_block(response_text)
+        if flux_prompt:
+            print(f"[+] Успешно сгенерирован эталонный промпт для {entity_key}!")
+            return flux_prompt
 
-        payload = {
-            "model": selected_model,
-            "messages": messages,
-            "temperature": 0.55,
-            "max_tokens": 2000
-        }
-
-        try:
-            print(f"[~] Отправка запроса к Vision API (модель: {payload['model']})...")
-            response = requests.post(url, json=payload, timeout=600)
-            if response.status_code == 200:
-                msg = response.json()['choices'][0]['message']
-                content = msg.get('content', '').strip()
-                # Некоторые модели кладут ответ в reasoning_content, а content оставляют пустым
-                if not content:
-                    content = msg.get('reasoning_content', '').strip()
-                flux_prompt = content
-                # LLM нередко оборачивает ответ в markdown-код-блоки — убираем их
-                if flux_prompt.startswith("```"):
-                    lines = flux_prompt.splitlines()
-                    # Убираем первую строку (``` или ```lang) и последнюю (```)
-                    if lines[-1].strip() == "```":
-                        lines = lines[1:-1]
-                    else:
-                        lines = lines[1:]
-                    flux_prompt = "\n".join(lines).strip()
-                print(f"[+] Успешно сгенерирован эталонный промпт для {entity_key}!")
-                return flux_prompt
-            else:
-                print(f"[-] Ошибка Vision API: {response.status_code} - {response.text}")
-                return None
-        except Exception as e:
-            print(f"[-] Критическая ошибка сети при работе с Vision: {e}")
-            return None
+        print("[-] Vision-провайдер вернул пустой ответ.")
+        return None

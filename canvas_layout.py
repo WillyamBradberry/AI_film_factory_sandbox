@@ -10,24 +10,45 @@ class CanvasGenerator:
         self.columns = columns    # Количество кадров в одной строке сетки
         self.row_gap = row_gap    # Дополнительный зазор между строками раскадровки
         
-    def generate_storyboard(self, shots_list, output_path):
+    def generate_storyboard(self, shots_list, output_path, analysis_md_path=None):
         """
         shots_list: список кадров от бэкенда
         output_path: путь к .canvas файлу
+        analysis_md_path: опциональный путь к .md файлу с полным анализом LLM
         """
         nodes = []
         edges = []
         
+        # Если есть файл анализа — добавляем его как отдельную ноду в начале
+        if analysis_md_path:
+            analysis_node_id = "node_analysis"
+            nodes.append({
+                "id": analysis_node_id,
+                "type": "file",
+                "file": analysis_md_path,
+                "x": 10,
+                "y": 10,
+                "width": 600,
+                "height": 400
+            })
+            # Если есть хотя бы один кадр — связываем анализ с первым кадром
+            if shots_list:
+                first_sid = shots_list[0].get("shot_id")
+                if first_sid:
+                    edges.append({
+                        "id": "edge_analysis_to_first",
+                        "fromNode": analysis_node_id,
+                        "fromSide": "bottom",
+                        "toNode": f"node_md_{first_sid}",
+                        "toSide": "left"
+                    })
+        
         for index, shot in enumerate(shots_list):
             sid = shot.get("shot_id")
             
-            # Чистые имена файлов
-            md_filename = f"shot_{sid}.md"
-            img_filename = f"shot_{sid}_lineart.jpg"
-            
-            # Пути от корня Vault 'comic'
-            md_obsidian_path = f"AI_Film_Factory_Sandbox/03_Shots/epizod_1/{md_filename}"
-            img_obsidian_path = f"AI_Film_Factory_Sandbox/03_Shots/epizod_1/{img_filename}"
+            # Пути берутся из данных shot (переданы из server.py с правильной нумерацией эпизода)
+            md_obsidian_path = shot.get("md_path", f"AI_Film_Factory_Sandbox/03_Shots/shot_{sid}.md")
+            img_obsidian_path = shot.get("img_path", f"AI_Film_Factory_Sandbox/03_Shots/shot_{sid}_lineart.jpg")
             
             md_node_id = f"node_md_{sid}"
             img_node_id = f"node_img_{sid}"

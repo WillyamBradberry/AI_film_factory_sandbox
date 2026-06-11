@@ -1,5 +1,8 @@
 import requests
 import json
+import subprocess
+import time
+import os
 
 
 class LMStudioClient:
@@ -10,11 +13,13 @@ class LMStudioClient:
     - Получение списка загруженных моделей
     - Автовыбор подходящей модели по ключевым словам
     - Выгрузку моделей из VRAM
+    - Автозапуск LM Studio если сервер не запущен
     """
 
-    def __init__(self, base_url="http://localhost:1234"):
+    def __init__(self, base_url="http://localhost:1234", launch_path=None):
         self.base_url = base_url.rstrip("/")
         self._api_url = self._normalize_api_url(base_url)
+        self.launch_path = launch_path
 
     @staticmethod
     def _normalize_api_url(base_url: str) -> str:
@@ -32,7 +37,7 @@ class LMStudioClient:
     def is_available(self, timeout: int = 5) -> bool:
         """Проверяет, доступен ли LM Studio."""
         try:
-            resp = requests.get(f"{self.base_url}/v1/models", timeout=timeout)
+            resp = requests.get(f"{self._api_url}/models", timeout=timeout)
             return resp.status_code == 200
         except requests.ConnectionError:
             return False
@@ -40,7 +45,7 @@ class LMStudioClient:
     def get_available_models(self, timeout: int = 5) -> list[str]:
         """Возвращает список ID загруженных моделей (OpenAI-compatible /v1/models)."""
         try:
-            resp = requests.get(f"{self.base_url}/v1/models", timeout=timeout)
+            resp = requests.get(f"{self._api_url}/models", timeout=timeout)
             if resp.status_code != 200:
                 return []
             data = resp.json()
@@ -161,3 +166,58 @@ class LMStudioClient:
                 result["failed"].append((inst_id, f"HTTP {resp.status_code}: {resp.text}"))
 
         return result
+
+    # ── Auto-start ───────────────────────────────────────────────
+
+    def start_lm_studio(self, timeout: int = 30) -> bool:
+        """Запускает LM Studio если путь задан и сервер недоступен."""
+        if not self.launch_path:
+            return False
+
+        if self.is_available(timeout=3):
+            return True
+
+        path = os.path.expandvars(str(self.launch_path))
+        if not os.path.isfile(path):
+            print(f"[-] [LM Studio] Файл не найден: {path}")
+            return False
+
+        try:
+            print(f"[LM Studio] Запускаю LM Studio: {path}")
+            subprocess.Popen(
+                [path],
+                cwd=os.path.dirname(path),
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                shell=False,
+            )
+        except Exception as e:
+            print(f"[-] [LM Studio] Ошибка при запуске: {e}")
+            return False
+
+        # Ждём пока сервер станет доступен
+        start = time.time()
+        while time.time() - start < timeout:
+            if self.is_available(timeout=3):
+                print("[LM Studio] Сервер доступен после автозапуска.")
+                return True
+            time.sleep(2)
+
+        print(f"[-] [LM Studio] Сервер не стал доступен за {timeout} сек.")
+        return False
+
+    def ensure_available(self, timeout: int = 30) -> bool:
+        """Проверяет доступность LM Studio; если недоступен — запускает.
+
+        Returns:
+            True если сервер доступен, False если не удалось запустить.
+        """
+        if self.is_available(timeout=5):
+            return True
+
+        if self.launch_path:
+            print("[LM Studio] Сервер недоступен — пытаюсь автозапустить...")
+            return self.start_lm_studio(timeout=timeout)
+
+        print("[-] [LM Studio] Сервер недоступен и путь для автозапуска не задан.")
+        return False

@@ -1,4 +1,5 @@
 import os
+import json
 from reference_manager import ReferenceManager
 from comfy_client import ComfyUIClient
 from lm_studio_client import LMStudioClient
@@ -8,8 +9,10 @@ def run_dog_test():
     print("[+] ЗАПУСК ТЕСТА: АДАПТАЦИЯ АДСКИХ ПСОВ")
     
     ref_manager = ReferenceManager()
+    config = ref_manager.config
+    print(f"[+] Providers: text_generation={config.get('providers', {}).get('text_generation')}, vision_analysis={config.get('providers', {}).get('vision_analysis')}")
     comfy = ComfyUIClient(server_address="127.0.0.1:8188")
-    lm_studio = LMStudioClient(base_url="http://localhost:1234")
+    lm_studio = LMStudioClient(base_url=config.get("lm_studio_api_url", "http://localhost:1234"))
     unloader = ModelUnloader(lm_studio)
     
     # Берем белую смерть для примера

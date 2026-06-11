@@ -62,6 +62,32 @@ class LLMProvider:
             text = "\n".join(lines).strip()
         return text
 
+    @staticmethod
+    def _strip_thinking_content(text: str) -> str:
+        """Вырезает thinking/reasoning контент из ответа модели.
+
+        Qwen3 модели иногда выводят thinking-process прямо в content:
+        - "Here's a thinking process:..." до начала JSON
+        - "<think>...</think>" теги
+        - "**Analyze User Input:**..." перед JSON
+        """
+        if not text:
+            return text
+
+        # Убираем <think>...</think> блоки
+        import re
+        text = re.sub(r'<think>.*?</think>', '', text, flags=re.DOTALL)
+
+        # Ищем начало JSON массива [ или объекта {
+        for marker in ['[', '{']:
+            idx = text.find(marker)
+            if idx != -1:
+                candidate = text[idx:].strip()
+                if candidate:
+                    return candidate
+
+        return text
+
     def _get_lm_studio_chat_url(self) -> str:
         """Собирает правильный URL для /v1/chat/completions LM Studio."""
         base = str(self.config.get("lm_studio_api_url", "http://127.0.0.1:1234/v1")).rstrip("/")
@@ -88,12 +114,14 @@ class LLMProvider:
                 "parts": [{"text": f"{system_instruction}\n\nUser Request: {prompt}"}]
             }],
             "generationConfig": {
-                "response_mime_type": "application/json"
+                "response_mime_type": "application/json",
+                "maxOutputTokens": 8064,
+                "temperature": 0.7
             }
         }
 
         try:
-            response = requests.post(url, headers=headers, json=payload, timeout=45)
+            response = requests.post(url, headers=headers, json=payload, timeout=120)
             res_json = response.json()
             if "candidates" not in res_json:
                 print(f"[-] Ошибка Gemini API: {json.dumps(res_json, ensure_ascii=False)}")
@@ -142,40 +170,89 @@ class LLMProvider:
     # ── LM Studio: текст ────────────────────────────────────────────
 
     def _call_lm_studio_text(self, system_instruction: str, prompt: str) -> str | None:
-        """Отправляет текстовый запрос в LM Studio (с поддержкой reasoning)."""
+        """Отправляет текстовый запрос в LM Studio (с поддержкой reasoning).
+
+        Если первый запрос с reasoning не помещается в контекст (finish_reason='length',
+        content пуст), автоматически делает повторный запрос БЕЗ reasoning.
+        """
         url = self._get_lm_studio_chat_url()
         model = str(self.config.get("lm_studio_model", "qwen3.6-35b-a3b")).strip()
+        use_reasoning = self.config.get('providers', {}).get('use_reasoning', True)
 
-        payload = {
-            "model": model,
-            "messages": [
-                {"role": "system", "content": system_instruction},
-                {"role": "user", "content": prompt}
-            ],
-            "temperature": 0.3
-        }
+        def _do_request(enable_reasoning: bool) -> tuple[str | None, str | None]:
+            """Отправляет запрос. Возвращает (content, finish_reason)."""
+            payload = {
+                "model": model,
+                "messages": [
+                    {"role": "system", "content": system_instruction},
+                    {"role": "user", "content": prompt}
+                ],
+                "temperature": 0.7,
+                # "max_tokens": 20480
+            }
+            if not enable_reasoning:
+                payload["reasoning"] = False
 
-        headers = {"Content-Type": "application/json"}
-        print(f"[~] Запрос к LM Studio (модель: {model}, reasoning: {self.config.get('providers', {}).get('use_reasoning', True)})...")
-        print("[~] Модель использует глубокое рассуждение (Reasoning). Ожидание может занять пару минут...")
+            headers = {"Content-Type": "application/json"}
+            print(f"[~] Запрос к LM Studio (модель: {model}, reasoning: {enable_reasoning})...")
+            if enable_reasoning:
+                print("[~] Модель использует глубокое рассуждение (Reasoning). Ожидание может занять пару минут...")
 
-        try:
-            response = requests.post(url, headers=headers, json=payload, timeout=None)
-            res_json = response.json()
+            try:
+                response = requests.post(url, headers=headers, json=payload, timeout=None)
+                res_json = response.json()
 
-            if "choices" not in res_json:
-                print(f"[-] Неверный формат ответа LM Studio: {json.dumps(res_json, ensure_ascii=False)}")
-                return None
+                if "choices" not in res_json:
+                    print(f"[-] Неверный формат ответа LM Studio: {json.dumps(res_json, ensure_ascii=False)}")
+                    return None, None
 
-            msg = res_json["choices"][0]["message"]
-            content = msg.get("content", "").strip()
-            # Fallback: reasoning_content если content пустой
-            if not content:
-                content = msg.get("reasoning_content", "").strip()
+                finish_reason = str(res_json["choices"][0].get("finish_reason", "")).strip()
+                msg = res_json["choices"][0]["message"]
+                content = msg.get("content", "").strip()
+
+                return content if content else None, finish_reason
+            except Exception as e:
+                print(f"[-] Ошибка при вызове LM Studio: {e}")
+                return None, None
+
+        # --- Первая попытка (с reasoning, если включён) ---
+        content, finish_reason = _do_request(use_reasoning)
+
+        if content:
+            # Вырезаем thinking-контент если модель вывела его в content
+            cleaned = self._strip_thinking_content(content)
+            if cleaned:
+                return cleaned
             return content
-        except Exception as e:
-            print(f"[-] Ошибка при вызове LM Studio: {e}")
+
+        # Если ответ пуст из-за нехватки токенов — пробуем без reasoning
+        if use_reasoning and finish_reason == "length":
+            print("[!] Reasoning съел все токены, ответ не сгенерирован. "
+                  "Пробую повторный запрос БЕЗ reasoning...")
+            content, finish_reason2 = _do_request(enable_reasoning=False)
+
+            if content:
+                print("[+] Повторный запрос без reasoning успешен.")
+                cleaned = self._strip_thinking_content(content)
+                return cleaned if cleaned else content
+
+            if finish_reason2 == "length":
+                print("[-] Даже без reasoning ответ не помещается в контекст модели. "
+                      "Сократите входные данные или используйте модель с большим контекстом.")
+            else:
+                print(f"[-] Повторный запрос без reasoning не дал результата (finish_reason: {finish_reason2}).")
             return None
+
+        # Другие причины пустого ответа
+        if finish_reason == "length":
+            print("[-] Модель не успела сгенерировать ответ (достигнут лимит токенов). "
+                  "Попробуйте отключить reasoning в config.json или сократить входные данные.")
+        elif finish_reason == "stop":
+            print("[-] Модель вернула пустой ответ при finish_reason='stop'. "
+                  "Возможно, модель не справилась с задачей.")
+        else:
+            print(f"[-] Модель вернула пустой ответ (finish_reason: {finish_reason})")
+        return None
 
     # ── LM Studio: Vision ───────────────────────────────────────────
 
@@ -217,8 +294,8 @@ class LLMProvider:
                     ]
                 }
             ],
-            "temperature": 0.4,
-            "max_tokens": 2000
+            "temperature": 0.7,
+            # "max_tokens": 20480
         }
 
         headers = {"Content-Type": "application/json"}
@@ -233,7 +310,9 @@ class LLMProvider:
             msg = response.json()["choices"][0]["message"]
             content = msg.get("content", "").strip()
             if not content:
-                content = msg.get("reasoning_content", "").strip()
+                # Для Vision не используем reasoning_content как ответ
+                print("[-] Vision-модель вернула пустой content.")
+                return None
             return self._clean_markdown_block(content)
         except Exception as e:
             print(f"[-] Ошибка Vision-запроса LM Studio: {e}")
@@ -242,18 +321,36 @@ class LLMProvider:
     # ── Публичные методы ────────────────────────────────────────────
 
     def generate_text(self, system_instruction: str, prompt: str) -> str | None:
-        """Генерирует текст, используя провайдер из config['providers']['text_generation']."""
-        provider = self.config.get("providers", {}).get("text_generation", "gemini")
+        """Генерирует текст, используя провайдер из config['providers']['text_generation'].
 
-        if provider == "gemini":
+        Поддерживаемые режимы:
+          - "gemini": только Gemini
+          - "lm_studio": только LM Studio
+          - "gemini_fallback": сначала Gemini, при ошибке — LM Studio
+        """
+        provider = self.config.get("providers", {}).get("text_generation", "gemini")
+        use_fallback = provider == "gemini_fallback"
+
+        if provider == "gemini" or use_fallback:
             print("[+] Используется Gemini API (текст)...")
-            return self._call_gemini_text(system_instruction, prompt)
-        elif provider == "lm_studio":
+            result = self._call_gemini_text(system_instruction, prompt)
+            if result:
+                return result
+            if not use_fallback:
+                print("[-] Gemini не ответил. Отключите Gemini в config.json или переключитесь на gemini_fallback.")
+                return None
+            print("[~] Gemini не ответил (ошибка/недоступен). Переключаюсь на LM Studio...")
+
+        if provider == "lm_studio" or use_fallback:
             print("[+] Используется LM Studio (текст, reasoning)...")
-            return self._call_lm_studio_text(system_instruction, prompt)
-        else:
-            print(f"[-] Неизвестный провайдер '{provider}' для text_generation. Используется Gemini.")
-            return self._call_gemini_text(system_instruction, prompt)
+            result = self._call_lm_studio_text(system_instruction, prompt)
+            if result:
+                return result
+
+        if use_fallback:
+            print("[-] Оба провайдера (Gemini и LM Studio) не дали результата.")
+
+        return None
 
     def analyze_image(self, image_path: str, system_instruction: str) -> str | None:
         """Анализирует изображение, используя провайдер из config['providers']['vision_analysis']."""

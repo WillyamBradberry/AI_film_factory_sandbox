@@ -1,10 +1,30 @@
 import os
 import re
+import json
+import urllib.request
 from comfy_client import ComfyUIClient
+from reference_manager import ReferenceManager
 
 # --- НАСТРОЙКА ПУТЕЙ ---
-BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+APP_DIR = os.path.dirname(os.path.abspath(__file__))
+BASE_DIR = os.path.dirname(APP_DIR)
 SHOTS_DIR = os.path.join(BASE_DIR, "03_Shots", "epizod_1")
+
+
+def load_app_config():
+    config_path = os.path.join(APP_DIR, "config.json")
+    if os.path.exists(config_path):
+        with open(config_path, "r", encoding="utf-8") as f:
+            return json.load(f)
+    return {}
+
+
+def is_comfy_available(server_address="127.0.0.1:8188"):
+    try:
+        urllib.request.urlopen(f"http://{server_address}", timeout=5)
+        return True
+    except Exception:
+        return False
 
 def extract_prompt_from_md(md_path):
     """Вытаскивает текст промпта из блока ```text ... ``` карточки"""
@@ -24,8 +44,22 @@ def extract_prompt_from_md(md_path):
 def test_two_shots():
     print("[+] ЗАПУСК ОГРАНИЧЕННОГО ТЕСТА ГРАФИКИ (2 КАДРА)")
     
-    # Инициализируем клиент ComfyUI
+    config = load_app_config()
+    print(f"[+] Providers: text_generation={config.get('providers', {}).get('text_generation')}, vision_analysis={config.get('providers', {}).get('vision_analysis')}")
+
+    # Инициализируем менеджер справок и клиент ComfyUI
+    ref_manager = ReferenceManager()
     comfy = ComfyUIClient(server_address="127.0.0.1:8188")
+    comfy_ready = is_comfy_available("127.0.0.1:8188")
+    if not comfy_ready:
+        print("[!] ComfyUI недоступен на http://127.0.0.1:8188. Генерация изображений будет пропущена.")
+
+    sample_entity = "hell-dog-white-death"
+    card_prompt = ref_manager.get_prompt_from_card(sample_entity)
+    if card_prompt:
+        print(f"[+] Тест: найден prompt из карточки {sample_entity} ({len(card_prompt.splitlines())} строк).")
+    else:
+        print(f"[!] Тест: не удалось найти prompt в карточке {sample_entity}. Проверка пути и структуры карточки.")
     
     # Файлы для проверки
     test_shots = ["001", "002"]
@@ -47,6 +81,10 @@ def test_two_shots():
             
         print(f"[+] Извлечен промпт: {prompt}")
         
+        if not comfy_ready:
+            print(f"[!] ComfyUI недоступен, пропускаем генерацию кадра {sid}.")
+            continue
+
         # 2. Генерируем картинку
         print(f"[~] Отправка в ComfyUI на RealVisXL...")
         success = comfy.generate_image(

@@ -1,14 +1,25 @@
 {
+  "draft_filename": "KP_comicbook_Epizode_1.md",
   "obsidian_vault_path": "..",
   "comfyui_api_url": "http://127.0.0.1:8188",
+  "comfyui_path": "D:\\comfy",
+  "comfyui_launcher_path": "D:\\comfy\\run_nvidia_gpu.bat",
+  "auto_start_comfyui": true,
   "lm_studio_api_url": "http://127.0.0.1:1234/v1",
   "lm_studio_model": "qwen3.6-35b-a3b",
+  "lm_studio_path": "D:\\programs\\LM Studio\\LM Studio.exe",
+  "auto_start_lm_studio": true,
   "gemini_api_key": "AQ.Ab8RN6LihEi_ftl1knMdwF-J1zomcuGHTmwjfIWUggjp7B1odQ",
   "gemini_model": "gemini-2.5-flash",
   "gemini_vision_model": "gemini-2.5-flash",
+  "target_style": "Terminator 1",
   "providers": {
     "text_generation": "lm_studio",
-    "vision_analysis": "gemini",
+    "vision_analysis": "lm_studio",
     "use_reasoning": true
+  },
+  "default_prompt_rule_set": "flux2_klein",
+  "prompt_rule_sets": {
+    "flux2_klein": "../05_Prompt_Rules/Model_Guides/Rules for FLUX.2-Klein-9B-FP8.md"
   }
 }

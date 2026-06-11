@@ -1,0 +1,61 @@
+[
+  {
+    "shot_id": 1,
+    "cinematic_description": "Wide tracking shot of Commandante and Kracker running past a collapsed three-story building, spotting a pack of mutated dogs ahead in the distance.",
+    "reusable_prompt": "[Composition & Scene]: Low-angle wide tracking shot following two men sprinting along the rubble-strewn facade of a ruined three-story building, with a distant pack of feral animals visible thirty meters ahead near a paved road. The perspective emphasizes their urgency and the scale of the surrounding urban decay.\n\n[Subject - Команданте]: A rugged bearded man in his 30s with short dark hair and serious expression, wearing olive green hoodie, brown tactical pants, knee pads, leather bracers, holding assault rifle.\n\n[Subject - Крэкер]: A muscular man with short beard wearing baseball cap, grey t-shirt, tactical harness with knife, khaki pants and boots, standing full body in ruined street.\n\n[Art Style]: see style template\n\n[Lighting & Color]: see style template",
+    "main_characters": [
+      "Команданте",
+      "Крэкер"
+    ],
+    "location": "Ruined residential street"
+  },
+  {
+    "shot_id": 2,
+    "cinematic_description": "Dynamic overhead shot showing Commandante and Kracker fleeing around a building while pursued by mutated dogs and cats.",
+    "reusable_prompt": "[Composition & Scene]: High-angle aerial perspective capturing two men sprinting in a wide arc around the back of a dilapidated structure, closely trailed by four aggressive canines and three felines navigating through scattered concrete rubble. The elevated framing highlights their circular escape route and the relentless pursuit closing in from multiple directions.\n\n[Subject - Команданте]: A rugged bearded man in his 30s with short dark hair and serious expression, wearing olive green hoodie, brown tactical pants, knee pads, leather bracers, holding assault rifle.\n\n[Subject - Крэкер]: A muscular man with short beard wearing baseball cap, grey t-shirt, tactical harness with knife, khaki pants and boots, standing full body in ruined street.\n\n[Enemies - Мутанты (Крипер/Собака)]: Two feral mutated dogs with exposed muscles, glowing red eyes, spikes and rotten flesh patches, aggressive running poses with open jaws.\n\n[Art Style]: see style template\n\n[Lighting & Color]: see style template",
+    "main_characters": [
+      "Команданте",
+      "Крэкер"
+    ],
+    "location": "Back alley behind ruined apartments"
+  },
+  {
+    "shot_id": 3,
+    "cinematic_description": "Medium close-up of Kracker firing his rifle from the hip while running, striking a charging mutant dog in the jaw.",
+    "reusable_prompt": "[Composition & Scene]: Medium shot focused on a man in mid-stride firing a heavy rifle from the waist, with muzzle flash and impact debris visible as he engages a charging beast. The tight framing isolates the kinetic tension between the shooter and his target while capturing the chaotic motion of the sprint.\n\n[Subject - Крэкер]: A muscular man with short beard wearing baseball cap, grey t-shirt, tactical harness with knife, khaki pants and boots, standing full body in ruined street.\n\n[Enemies - Мутанты (Крипер/Собака)]: Two feral mutated dogs with exposed muscles, glowing red eyes, spikes and rotten flesh patches, aggressive running poses with open jaws.\n\n[Art Style]: see style template\n\n[Lighting & Color]: see style template",
+    "main_characters": [
+      "Крэкер"
+    ],
+    "location": "Collapsed street intersection"
+  },
+  {
+    "shot_id": 4,
+    "cinematic_description": "Action shot of Commandante vaulting over a fallen mutant while helping Kracker clear a tall wooden fence during their escape.",
+    "reusable_prompt": "[Composition & Scene]: Low-angle dynamic composition showing two men leaping over obstacles in sequence, one clearing a collapsed body mid-air while the other uses his hands to scale a weathered wooden barrier. The angled perspective exaggerates the physical exertion and emphasizes the narrow margin of safety as they flee.\n\n[Subject - Команданте]: A rugged bearded man in his 30s with short dark hair and serious expression, wearing olive green hoodie, brown tactical pants, knee pads, leather bracers, holding assault rifle.\n\n[Subject - Крэкер]: A muscular man with short beard wearing baseball cap, grey t-shirt, tactical harness with knife, khaki pants and boots, standing full body in ruined street.\n\n[Art Style]: see style template\n\n[Lighting & Color]: see style template",
+    "main_characters": [
+      "Команданте",
+      "Крэкер"
+    ],
+    "location": "Wooden perimeter fence edge"
+  },
+  {
+    "shot_id": 5,
+    "cinematic_description": "Interior shot from a dark garage doorway looking out at three mutated dogs sniffing the ground near broken gates, tension palpable.",
+    "reusable_prompt": "[Composition & Scene]: Eye-level medium shot framed from inside a dimly lit structure looking outward through an open doorway, where three feral animals are scattered across a cracked asphalt intersection investigating the air. The composition creates a claustrophobic boundary between the safe interior and the dangerous exterior environment.\n\n[Subject - Команданте]: A rugged bearded man in his 30s with short dark hair and serious expression, wearing olive green hoodie, brown tactical pants, knee pads, leather bracers, holding assault rifle.\n\n[Enemies - Мутанты (Крипер/Собака)]: Two feral mutated dogs with exposed muscles, glowing red eyes, spikes and rotten flesh patches, aggressive running poses with open jaws.\n\n[Art Style]: see style template\n\n[Lighting & Color]: see style template",
+    "main_characters": [
+      "Команданте"
+    ],
+    "location": "Garage entrance threshold"
+  },
+  {
+    "shot_id": 6,
+    "cinematic_description": "Medium shot inside a wrecked garage room where Commandante and Tor stand smiling as a young dirty girl peeks from behind a curtain in the background.",
+    "reusable_prompt": "[Composition & Scene]: Medium group composition inside a damaged workshop space, with two men standing near scattered tools and supplies while a small figure emerges cautiously from a curtained alcove in the background. The framing balances the relief of survival against the sudden introduction of an unknown character.\n\n[Subject - Команданте]: A rugged bearded man in his 30s with short dark hair and serious expression, wearing olive green hoodie, brown tactical pants, knee pads, leather bracers, holding assault rifle.\n\n[Subject - Тор]: A muscular man in his 30s with long fiery red hair in a ponytail and thick red beard, intense expression, wearing black leather biker jacket with studs, white t-shirt, tactical gear, spiked bracers, shotgun on back.\n\n[Subject - Лара]: A young woman with dark messy shoulder-length hair and cautious expression, wearing oversized black hoodie and cargo pants, standing full body with hand near face.\n\n[Art Style]: see style template\n\n[Lighting & Color]: see style template",
+    "main_characters": [
+      "Команданте",
+      "Тор",
+      "Лара"
+    ],
+    "location": "Wrecked garage interior"
+  }
+]
