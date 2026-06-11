@@ -6,6 +6,7 @@ import subprocess
 import urllib.request
 import urllib.parse
 import websocket
+from typing import Optional
 
 
 class ComfyUIClient:
@@ -17,6 +18,96 @@ class ComfyUIClient:
         self.auto_start = auto_start
         self.startup_timeout = startup_timeout
         self._process = None
+
+        # PromptBuilder для сборки финальных промптов (ленивая инициализация)
+        self._prompt_builder = None
+        self._base_dir = None
+
+    def _ensure_prompt_builder(self, base_dir: str, config: Optional[dict] = None):
+        """Ленивая инициализация PromptBuilder."""
+        if self._prompt_builder is None and base_dir:
+            try:
+                from prompt_builder import PromptBuilder
+                self._base_dir = base_dir
+                self._prompt_builder = PromptBuilder(base_dir, config)
+                print("[+] PromptBuilder инициализирован")
+            except ImportError as e:
+                print(f"[-] Не удалось импортировать PromptBuilder: {e}")
+                self._prompt_builder = None
+
+    def build_prompt_from_shot(
+        self,
+        shot_data: dict,
+        base_dir: str,
+        config: Optional[dict] = None,
+        style_key: Optional[str] = None,
+        scene_type: Optional[str] = None,
+    ) -> str:
+        """Собирает финальный промпт из данных кадра через PromptBuilder.
+
+        Args:
+            shot_data: Данные кадра из DirectorAgent.
+            base_dir: Базовая директория проекта.
+            config: Конфигурация проекта.
+            style_key: Ключ стиля (опционально).
+            scene_type: Тип сцены (опционально).
+
+        Returns:
+            Готовый промпт для ComfyUI.
+        """
+        self._ensure_prompt_builder(base_dir, config)
+        if self._prompt_builder:
+            return self._prompt_builder.build_prompt(shot_data, style_key, scene_type)
+
+        # Fallback: если PromptBuilder недоступен, используем старый метод
+        return self._fallback_prompt_from_shot(shot_data)
+
+    def get_negative_prompt(
+        self,
+        base_dir: str,
+        config: Optional[dict] = None,
+        style_key: Optional[str] = None,
+    ) -> str:
+        """Получает негативный промпт через PromptBuilder."""
+        self._ensure_prompt_builder(base_dir, config)
+        if self._prompt_builder:
+            return self._prompt_builder.build_negative_prompt(style_key)
+        return "photo, photorealistic, realism, 3d render, low quality, deformed mutated hands, blurry, color, colorful"
+
+    def get_reference_images(
+        self,
+        characters: list[str],
+        base_dir: str,
+        config: Optional[dict] = None,
+        max_images: int = 7,
+    ) -> list[str]:
+        """Получает референсные изображения персонажей.
+
+        Args:
+            characters: Список имён персонажей.
+            base_dir: Базовая директория проекта.
+            config: Конфигурация проекта.
+            max_images: Максимальное количество изображений.
+
+        Returns:
+            Список путей к изображениям.
+        """
+        self._ensure_prompt_builder(base_dir, config)
+        if self._prompt_builder:
+            return self._prompt_builder.get_reference_images(characters, max_images)
+        return []
+
+    @staticmethod
+    def _fallback_prompt_from_shot(shot_data: dict) -> str:
+        """Fallback метод сборки промпта (если PromptBuilder недоступен)."""
+        parts = []
+        cinematic = shot_data.get("cinematic_description", "")
+        if cinematic:
+            parts.append(cinematic)
+        rp = shot_data.get("reusable_prompt", "")
+        if rp:
+            parts.append(rp)
+        return ". ".join(filter(None, parts))
 
     @staticmethod
     def _normalize_server_address(server_address: str) -> tuple[str, str]:

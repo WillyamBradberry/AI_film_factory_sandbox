@@ -1,62 +1,132 @@
 [
   {
-    "shot_id": "SHOT_01",
-    "cinematic_description": "Wide establishing shot from behind as Commandante and Matt walk down a cracked asphalt road toward a looming destroyed three-story apartment complex. Dust hangs in the air, emphasizing the desolate urban sprawl. They are mid-conversation about contacting Mary via radio.",
-    "reusable_prompt": "[Composition & Scene]: Wide tracking shot from behind at waist height, following two survivors walking along a fractured urban street. In the distance stands a heavily damaged three-story residential building with exposed rebar and collapsed balconies. Dust particles float in the stagnant air, framing the desolate approach toward the structure's rear facade.\n[Subject - Commandante]: Male survivor, mid-30s, rugged build, short dark hair, heavy stubble, focused survivalist expression. Wears a worn tactical vest over a faded military jacket, cargo pants with multiple utility pockets, and scuffed combat boots. An AKSU assault rifle is securely slung across his chest, showing visible strap wear and metal fatigue.\n[Subject - Matt]: Male survivor, late-20s, lean build, messy dark hair, tense facial expression with furrowed brows. Wears a distressed canvas field shirt, tactical belt with ammunition pouches, reinforced knee pads, and heavy boots. A long assault rifle is slung over his back, straps crossing his shoulders.\n[Art Style]: see style template\n[Lighting & Color]: see style template",
+    "shot_id": 1,
+    "cinematic_description": "...",
+    "reusable_prompt": "[Composition]: ... [Subject]: ... [Enemies]: ... [Style]: ... [Lighting]: ...",
     "main_characters": [
-      "Commandante",
-      "Matt"
+      "Команданте",
+      "Мэтт"
     ],
-    "location": "Post-apocalyptic urban street approaching a destroyed three-story apartment complex"
+    "location": "..."
   },
   {
-    "shot_id": "SHOT_01",
-    "cinematic_description": "Wide establishing shot from behind as Commandante and Matt walk down a cracked asphalt road toward a looming destroyed three-story apartment complex. Dust hangs in the air, emphasizing the desolate urban sprawl. They are mid-conversation about contacting Mary via radio.",
-    "reusable_prompt": "[Composition & Scene]: Wide tracking shot from behind at waist height, following two survivors walking along a fractured urban street. In the distance stands a heavily damaged three-story residential building with exposed rebar and collapsed balconies. Dust particles float in the stagnant air, framing the desolate approach toward the structure's rear facade.\n[Subject - Commandante]: Male survivor, mid-30s, rugged build, short dark hair, heavy stubble, focused survivalist expression. Wears a worn tactical vest over a faded military jacket, cargo pants with multiple utility pockets, and scuffed combat boots. An AKSU assault rifle is securely slung across his chest, showing visible strap wear and metal fatigue.\n[Subject - Matt]: Male survivor, late-20s, lean build, messy dark hair, tense facial expression with furrowed brows. Wears a distressed canvas field shirt, tactical belt with ammunition pouches, reinforced knee pads, and heavy boots. A long assault rifle is slung over his back, straps crossing his shoulders.\n[Art Style]: see style template\n[Lighting & Color]: see style template",
+    "shot_id": 1,
+    "cinematic_description": "Commandante and Matt walk toward a shelter, AKSU rifle on Commandante's chest, Matt's rifle slung over his back. Mid-shot tracking them as they discuss radio contact.",
+    "reusable_prompt": "[Composition]: Medium tracking shot from behind, walking path leading to distant shelter, urban ruin backdrop.\n\n[Subject]: Команданте, Мэтт.\n\n[Enemies]: none.\n\n[Style]: black and white comic lineart, high contrast, Terminator 1 aesthetic.\n\n[Lighting]: overcast daylight, soft shadows.",
     "main_characters": [
-      "Commandante",
-      "Matt"
+      "Команданте",
+      "Мэтт"
     ],
-    "location": "Post-apocalyptic urban street approaching a destroyed three-story apartment complex"
+    "location": "Ruined urban street approach"
   },
   {
-    "shot_id": "SHOT_02",
-    "cinematic_description": "Mid-shot over Commandante's shoulder as they round the corner of the building. Through the gap, ~30 meters ahead, a pack of fighting mutated creatures is visible. Matt points forward, his posture rigid with tension, switching to English in shock.",
-    "reusable_prompt": "[Composition & Scene]: Medium shot from behind Commandante’s right shoulder, looking past the crumbling concrete corner of the building toward an open alleyway ~30 meters away. A chaotic cluster of fighting mutated animals occupies the mid-ground, framed by broken brickwork and scattered debris.\n[Subject - Commandante]: Male survivor, mid-30s, rugged build, short dark hair, heavy stubble, focused survivalist expression. Wears a worn tactical vest over a faded military jacket, cargo pants with multiple utility pockets, and scuffed combat boots. An AKSU assault rifle is securely slung across his chest, showing visible strap wear and metal fatigue.\n[Subject - Matt]: Male survivor, late-20s, lean build, messy dark hair, tense facial expression with wide eyes and parted lips (speaking in English). Wears a distressed canvas field shirt, tactical belt with ammunition pouches, reinforced knee pads, and heavy boots. A long assault rifle is slung over his back, straps crossing his shoulders.\n[Enemies - Mutated Animals]: Post-apocalyptic feral dogs and cats engaged in brutal combat. Distorted anatomy, exposed muscle fibers, matted fur, sunken glowing eyes, jagged teeth, elongated limbs, scarred hides, moving with predatory aggression and unnatural joint flexibility.\n[Art Style]: see style template\n[Lighting & Color]: see style template",
+    "shot_id": 2,
+    "cinematic_description": "Over-the-shoulder shot from Commandante’s perspective as they round the building corner. Matt points toward a chaotic brawl of mutants ~30 meters away in an open lot.",
+    "reusable_prompt": "[Composition]: OTS framing, camera pans right around concrete debris, revealing distant mutant skirmish in open ground.\n\n[Subject]: Команданте, Мэтт (pointing).\n\n[Enemies]: none.\n\n[Style]: black and white comic lineart, high contrast, Terminator 1 aesthetic.\n\n[Lighting]: harsh directional sun, deep shadows from rubble.",
     "main_characters": [
-      "Commandante",
-      "Matt"
+      "Команданте",
+      "Мэтт"
     ],
-    "location": "Corner of a destroyed three-story apartment building overlooking an alleyway"
+    "location": "Corner of ruined apartment building"
   },
   {
-    "shot_id": "SHOT_03",
-    "cinematic_description": "Close-up dynamic angle. Commandante's hand grabs Matt's shoulder, pulling him hard behind the concrete cover. His face is visible over the edge of the wall, eyes wide with terror as he yells 'Run!'. The creatures' silhouettes are seen turning toward them in the background.",
-    "reusable_prompt": "[Composition & Scene]: Tight dynamic close-up at eye level, focusing on Commandante leaning out from behind a jagged concrete wall fragment. His hand grips Matt’s shoulder firmly. In the shallow depth of field background, distorted silhouettes of creatures snap their heads toward them.\n[Subject - Commandante]: Male survivor, mid-30s, rugged build, short dark hair, heavy stubble, focused survivalist expression. Wears a worn tactical vest over a faded military jacket, cargo pants with multiple utility pockets, and scuffed combat boots. An AKSU assault rifle is securely slung across his chest, showing visible strap wear and metal fatigue.\n[Subject - Matt]: Male survivor, late-20s, lean build, messy dark hair, tense facial expression with wide eyes and parted lips (speaking in English). Wears a distressed canvas field shirt, tactical belt with ammunition pouches, reinforced knee pads, and heavy boots. A long assault rifle is slung over his back, straps crossing his shoulders.\n[Enemies - Mutated Animals]: Post-apocalyptic feral dogs and cats engaged in brutal combat. Distorted anatomy, exposed muscle fibers, matted fur, sunken glowing eyes, jagged teeth, elongated limbs, scarred hides, moving with predatory aggression and unnatural joint flexibility.\n[Art Style]: see style template\n[Lighting & Color]: see style template",
+    "shot_id": 3,
+    "cinematic_description": "Close-up dynamic action shot. Commandante grabs Мэтт by the shoulder, yanking him behind a collapsed concrete pillar. Mutant silhouettes in background snarl and roar.",
+    "reusable_prompt": "[Composition]: Low-angle close-up, dynamic diagonal composition, Commandante pulling Мэтт behind broken masonry.\n\n[Subject]: Команданте, Мэтт.\n\n[Enemies]: none (implied threat).\n\n[Style]: black and white comic lineart, high contrast, Terminator 1 aesthetic.\n\n[Lighting]: dramatic chiaroscuro, harsh rim light on figures.",
     "main_characters": [
-      "Commandante",
-      "Matt"
+      "Команданте",
+      "Мэтт"
     ],
-    "location": "Behind a collapsed concrete wall fragment near the building corner"
+    "location": "Behind collapsed concrete pillar"
   },
   {
-    "shot_id": "SHOT_04",
-    "cinematic_description": "Low-angle tracking shot. Matt swings his rifle from his back to his hands in motion blur, both men sprinting parallel to the building facade. The entrance is blocked by massive rubble, collapsed canopies, and shattered glass. A stretched-out line of pursuers (dogs and cats) trails behind them.",
-    "reusable_prompt": "[Composition & Scene]: Low-angle dynamic tracking shot from the side, capturing motion as both men sprint parallel to a crumbling building facade. The foreground is littered with twisted metal, shattered glass shards, and collapsed concrete canopies blocking any entry point. Dust kicks up from their boots.\n[Subject - Commandante]: Male survivor, mid-30s, rugged build, short dark hair, heavy stubble, focused survivalist expression. Wears a worn tactical vest over a faded military jacket, cargo pants with multiple utility pockets, and scuffed combat boots. An AKSU assault rifle is securely slung across his chest, showing visible strap wear and metal fatigue.\n[Subject - Matt]: Male survivor, late-20s, lean build, messy dark hair, tense facial expression with wide eyes and parted lips (speaking in English). Wears a distressed canvas field shirt, tactical belt with ammunition pouches, reinforced knee pads, and heavy boots. A long assault rifle is slung over his back, straps crossing his shoulders.\n[Enemies - Mutated Animals]: Post-apocalyptic feral dogs and cats engaged in brutal combat. Distorted anatomy, exposed muscle fibers, matted fur, sunken glowing eyes, jagged teeth, elongated limbs, scarred hides, moving with predatory aggression and unnatural joint flexibility.\n[Art Style]: see style template\n[Lighting & Color]: see style template",
+    "shot_id": 4,
+    "cinematic_description": "Wide side-tracking shot. Both run left to right along the building’s rear facade. Entranceways are crushed under twisted rebar and glass. Matt transfers his rifle from back to hands mid-stride.",
+    "reusable_prompt": "[Composition]: Wide horizontal pan, figures moving dynamically past debris-choked doorways, architectural lines leading eye rightward.\n\n[Subject]: Команданте, Мэтт.\n\n[Enemies]: none.\n\n[Style]: black and white comic lineart, high contrast, Terminator 1 aesthetic.\n\n[Lighting]: flat daylight with strong geometric shadows from rubble.",
     "main_characters": [
-      "Commandante",
-      "Matt"
+      "Команданте",
+      "Мэтт"
     ],
-    "location": "Along the rubble-choked facade of a destroyed three-story apartment building"
+    "location": "Rear facade of ruined apartment building"
   },
   {
-    "shot_id": "SHOT_05",
-    "cinematic_description": "Top-down aerial perspective. In the foreground, two cats and a dog lie dead in blood puddles on cracked pavement. Commandante and Matt run around the far corner of the building. Behind them, a stretched-out chase line of 4 dogs and 3 cats pursues. From the opposite side, two more mutated dogs are seen sprinting toward their path at the building's end.",
-    "reusable_prompt": "[Composition & Scene]: Direct top-down aerial view looking straight down onto cracked asphalt and debris. In the immediate foreground, two cats and a dog lie motionless in dark blood puddles. Further into the frame, Commandante and Matt round the far corner of a rectangular building block. A stretched-out chase line of four dogs and three cats trails behind them. At the opposite edge of the building, two additional mutated dogs sprint toward their convergence point.\n[Subject - Commandante]: Male survivor, mid-30s, rugged build, short dark hair, heavy stubble, focused survivalist expression. Wears a worn tactical vest over a faded military jacket, cargo pants with multiple utility pockets, and scuffed combat boots. An AKSU assault rifle is securely slung across his chest, showing visible strap wear and metal fatigue.\n[Subject - Matt]: Male survivor, late-20s, lean build, messy dark hair, tense facial expression with wide eyes and parted lips (speaking in English). Wears a distressed canvas field shirt, tactical belt with ammunition pouches, reinforced knee pads, and heavy boots. A long assault rifle is slung over his back, straps crossing his shoulders.\n[Enemies - Mutated Animals]: Post-apocalyptic feral dogs and cats engaged in brutal combat. Distorted anatomy, exposed muscle fibers, matted fur, sunken glowing eyes, jagged teeth, elongated limbs, scarred hides, moving with predatory aggression and unnatural joint flexibility.\n[Art Style]: see style template\n[Lighting & Color]: see style template",
+    "shot_id": 5,
+    "cinematic_description": "Direct top-down (bird's-eye) view. Two blood-soaked cats and a dog lie motionless in puddles below. Commandante and Мэтт circle the block while three mutated dogs and two cats pursue them from behind, with two more approaching from the opposite flank.",
+    "reusable_prompt": "[Composition]: Straight top-down aerial framing, circular composition showing running path around building perimeter, dead animals centered in foreground.\n\n[Subject]: Команданте, Мэтт.\n\n[Enemies]: мутировавшие-собаки, мутировавшие-кошки.\n\n[Style]: black and white comic lineart, high contrast, Terminator 1 aesthetic.\n\n[Lighting]: harsh overhead sun, stark ink-black blood pools.",
     "main_characters": [
-      "Commandante",
-      "Matt"
+      "Команданте",
+      "Мэтт"
     ],
-    "location": "Top-down view of the perimeter around a destroyed three-story apartment complex"
+    "location": "Perimeter of ruined building"
+  },
+  {
+    "shot_id": 6,
+    "cinematic_description": "Tight face-to-face confrontation shot. Commandante and Мэтт skid to a halt at the rear corner, rifles raised, staring directly into two charging mutated dogs blocking their path.",
+    "reusable_prompt": "[Composition]: Eye-level medium close-up, symmetrical standoff framing, debris walls closing in on sides.\n\n[Subject]: Команданте, Мэтт.\n\n[Enemies]: мутировавшие-собаки (2).\n\n[Style]: black and white comic lineart, high contrast, Terminator 1 aesthetic.\n\n[Lighting]: high contrast cinematic lighting, sharp highlights on eyes and weapon edges.",
+    "main_characters": [
+      "Команданте",
+      "Мэтт"
+    ],
+    "location": "Dead-end corner of ruined apartment building rear facade"
+  },
+  {
+    "shot_id": 1,
+    "cinematic_description": "Commandante and Matt walk toward a shelter, AKSU rifle on Commandante's chest, Matt's rifle slung over his back. Mid-shot tracking them as they discuss radio contact.",
+    "reusable_prompt": "[Composition]: Medium tracking shot from behind, walking path leading to distant shelter, urban ruin backdrop.\n\n[Subject]: Команданте, Мэтт.\n\n[Enemies]: none.\n\n[Style]: black and white comic lineart, high contrast, Terminator 1 aesthetic.\n\n[Lighting]: overcast daylight, soft shadows.",
+    "main_characters": [
+      "Команданте",
+      "Мэтт"
+    ],
+    "location": "Ruined urban street approach"
+  },
+  {
+    "shot_id": 2,
+    "cinematic_description": "Over-the-shoulder shot from Commandante’s perspective as they round the building corner. Matt points toward a chaotic brawl of mutants ~30 meters away in an open lot.",
+    "reusable_prompt": "[Composition]: OTS framing, camera pans right around concrete debris, revealing distant mutant skirmish in open ground.\n\n[Subject]: Команданте, Мэтт (pointing).\n\n[Enemies]: none.\n\n[Style]: black and white comic lineart, high contrast, Terminator 1 aesthetic.\n\n[Lighting]: harsh directional sun, deep shadows from rubble.",
+    "main_characters": [
+      "Команданте",
+      "Мэтт"
+    ],
+    "location": "Corner of ruined apartment building"
+  },
+  {
+    "shot_id": 3,
+    "cinematic_description": "Close-up dynamic action shot. Commandante grabs Мэтт by the shoulder, yanking him behind a collapsed concrete pillar. Mutant silhouettes in background snarl and roar.",
+    "reusable_prompt": "[Composition]: Low-angle close-up, dynamic diagonal composition, Commandante pulling Мэтт behind broken masonry.\n\n[Subject]: Команданте, Мэтт.\n\n[Enemies]: none (implied threat).\n\n[Style]: black and white comic lineart, high contrast, Terminator 1 aesthetic.\n\n[Lighting]: dramatic chiaroscuro, harsh rim light on figures.",
+    "main_characters": [
+      "Команданте",
+      "Мэтт"
+    ],
+    "location": "Behind collapsed concrete pillar"
+  },
+  {
+    "shot_id": 4,
+    "cinematic_description": "Wide side-tracking shot. Both run left to right along the building’s rear facade. Entranceways are crushed under twisted rebar and glass. Matt transfers his rifle from back to hands mid-stride.",
+    "reusable_prompt": "[Composition]: Wide horizontal pan, figures moving dynamically past debris-choked doorways, architectural lines leading eye rightward.\n\n[Subject]: Команданте, Мэтт.\n\n[Enemies]: none.\n\n[Style]: black and white comic lineart, high contrast, Terminator 1 aesthetic.\n\n[Lighting]: flat daylight with strong geometric shadows from rubble.",
+    "main_characters": [
+      "Команданте",
+      "Мэтт"
+    ],
+    "location": "Rear facade of ruined apartment building"
+  },
+  {
+    "shot_id": 5,
+    "cinematic_description": "Direct top-down (bird's-eye) view. Two blood-soaked cats and a dog lie motionless in puddles below. Commandante and Мэтт circle the block while three mutated dogs and two cats pursue them from behind, with two more approaching from the opposite flank.",
+    "reusable_prompt": "[Composition]: Straight top-down aerial framing, circular composition showing running path around building perimeter, dead animals centered in foreground.\n\n[Subject]: Команданте, Мэтт.\n\n[Enemies]: мутировавшие-собаки, мутировавшие-кошки.\n\n[Style]: black and white comic lineart, high contrast, Terminator 1 aesthetic.\n\n[Lighting]: harsh overhead sun, stark ink-black blood pools.",
+    "main_characters": [
+      "Команданте",
+      "Мэтт"
+    ],
+    "location": "Perimeter of ruined building"
+  },
+  {
+    "shot_id": 6,
+    "cinematic_description": "Tight face-to-face confrontation shot. Commandante and Мэтт skid to a halt at the rear corner, rifles raised, staring directly into two charging mutated dogs blocking their path.",
+    "reusable_prompt": "[Composition]: Eye-level medium close-up, symmetrical standoff framing, debris walls closing in on sides.\n\n[Subject]: Команданте, Мэтт.\n\n[Enemies]: мутировавшие-собаки (2).\n\n[Style]: black and white comic lineart, high contrast, Terminator 1 aesthetic.\n\n[Lighting]: high contrast cinematic lighting, sharp highlights on eyes and weapon edges.",
+    "main_characters": [
+      "Команданте",
+      "Мэтт"
+    ],
+    "location": "Dead-end corner of ruined apartment building rear facade"
   }
 ]

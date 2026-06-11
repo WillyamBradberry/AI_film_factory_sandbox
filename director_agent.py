@@ -189,33 +189,37 @@ class DirectorAgent:
     def _build_prompt_format_block(self) -> str:
         """Возвращает STRICT FORMAT блок для reusable_prompt.
 
-        КЛЮЧЕВОЕ ИЗМЕНЕНИЕ: убрано требование дублировать полные описания
-        персонажей в каждом кадре. Вместо этого модель должна указывать
-        только имена персонажей, а полные описания берутся из REFERENCE блока.
-        Это экономит токены и устраняет дублирование.
+        КЛЮЧЕВОЕ ИЗМЕНЕНИЕ: модель должна указывать только ИМЕНА персонажей
+        в секции [Subject], а не полные описания. Полные описания будут
+        автоматически подставлены из CharacterRegistry при сборке финального
+        промпта через PromptBuilder.
+
+        Это критически важно для экономии токенов и устранения дублирования.
         """
         return """
 
 ### STRICT FORMAT for reusable_prompt
-The reusable_prompt field in each shot MUST use the following concise section-based structure.
-DO NOT duplicate full character descriptions - only reference character names.
+The reusable_prompt field MUST use this concise section-based structure.
+
+CRITICAL: In [Subject] and [Enemies] sections, write ONLY character/monster NAMES.
+DO NOT write full descriptions - they will be automatically injected later from the REFERENCE blocks.
 
 STRUCTURE:
-[Composition]: framing, camera angle, action description, background/environment details. Keep concise.
+[Composition]: framing, camera angle, action, background. Be concise.
 
-[Subject]: Character name(s) only (e.g., "Komandante, Tor"). DO NOT write full descriptions - they are in REFERENCE block.
+[Subject]: Character name(s) only. Example: "Komandante, Tor". NO descriptions.
 
-[Enemies]: Monster/enemy name(s) only if present (e.g., "hell-dog-white-death"). DO NOT write full descriptions.
+[Enemies]: Monster name(s) only if present. Example: "hell-dog-white-death". NO descriptions.
 
-[Style]: Brief style note (e.g., "black and white comic lineart, high contrast").
+[Style]: Brief style keyword (e.g., "lineart", "sketch").
 
-[Lighting]: Brief lighting note (e.g., "harsh neon glow, cinematic contrast").
+[Lighting]: Brief lighting keyword (e.g., "neon", "natural").
 
 IMPORTANT:
-- Reference character/monster names from the REFERENCE blocks above for visual consistency.
-- Keep reusable_prompt under 150 words total.
-- Do NOT append any technical metadata (CFG scale, inference steps, etc.).
-- Output ONLY the JSON array, no extra text.
+- Character/monster names must match exactly the names in REFERENCE blocks above.
+- Keep reusable_prompt under 80 words total.
+- Do NOT include technical metadata.
+- Output ONLY the JSON array.
 """
 
     def build_system_instruction_for(self, draft_text: str | None) -> str:
