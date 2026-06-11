@@ -46,21 +46,89 @@ class LLMProvider:
 
     @staticmethod
     def _strip_thinking_content(text: str) -> str:
-        """Вырезает thinking/reasoning контент из ответа модели."""
+        """Вырезает thinking/reasoning контент из ответа модели.
+
+        Модель Qwen3 часто выводит thinking process даже при reasoning=False:
+        - "Here's a thinking process:\n1. **Analyze User Input:**..." до </think>
+        - Может выдать голый </think> без открывающего тега
+        - Внутри thinking process могут встречаться [Section Headers] (например,
+          [Composition & Scene]), поэтому искать первый '[' — недостаточно.
+
+        Алгоритм:
+        1. Удалить <think>...</think> блоки
+        2. Удалить сиротский </think>
+        3. Найти первый не-секционный '[' (за которым не следует заглавная буква
+           и двоеточие — признак секции) или '{'
+        4. Если ничего не найдено — вернуть текст как есть
+        """
         if not text:
             return text
 
         import re
-        text = re.sub(r'<think>.*?</think>', '', text, flags=re.DOTALL)
-        text = re.sub(r'Here\'s a thinking process:.*?(?=\[)', '', text, flags=re.DOTALL | re.IGNORECASE)
-        text = re.sub(r'\*\*Analyze User Input:.*?(?=\[)', '', text, flags=re.DOTALL | re.IGNORECASE)
 
-        for marker in ['[', '{']:
-            idx = text.find(marker)
-            if idx != -1:
-                candidate = text[idx:].strip()
-                if candidate:
-                    return candidate
+        # 1. Удаляем <think>...</think> и сиротский </think>
+        text = re.sub(r'<think>.*?</think>', '', text, flags=re.DOTALL)
+        text = text.replace('</think>', '')
+
+        # 2. Удаляем "Here's a thinking process:" вместе со всем содержимым до
+        #    тех пор, пока не встретится JSON-подобная структура или конец текста.
+        #    Более надёжный подход: просто ищем точку входа в JSON.
+        #    Но сначала удаляем явную преамбулу, если она есть.
+        text = re.sub(
+            r"Here's a thinking process:.*?(?=\[\s*\{)",
+            '',
+            text,
+            flags=re.DOTALL | re.IGNORECASE,
+        )
+        text = re.sub(
+            r"Here's a thinking process:.*?(?=\s*\[)",
+            '',
+            text,
+            flags=re.DOTALL | re.IGNORECASE,
+        )
+
+        # 3. Ищем начало JSON: либо '[', либо '{'
+        #    Для массива: первый '[' который не внутри заголовка [Section - ...]
+        #    Для объекта: первый '{'
+        best_idx = -1
+
+        # Ищем '{'
+        brace_idx = text.find('{')
+        if brace_idx != -1:
+            best_idx = brace_idx
+
+        # Ищем первый '[' который не является секционным заголовком
+        # Секционные заголовки: [Something - Something] или [Something]:
+        bracket_idx = -1
+        for m in re.finditer(r'\[', text):
+            pos = m.start()
+            # Проверяем, не похож ли этот '[' на секционный заголовок
+            # (например [Composition & Scene], [Subject - name], [Enemies - name])
+            rest = text[pos + 1:]
+            section_match = re.match(
+                r'(?:Composition|Subject|Enemies|Art Style|Lighting|Colors?)\b',
+                rest,
+                re.IGNORECASE,
+            )
+            if not section_match:
+                bracket_idx = pos
+                break
+
+        if bracket_idx != -1:
+            if best_idx == -1 or bracket_idx < best_idx:
+                best_idx = bracket_idx
+
+        if best_idx != -1:
+            return text[best_idx:].strip()
+
+        # 4. Если JSON не найден, но есть другой '[' — берём с первого
+        fallback_idx = text.find('[')
+        if fallback_idx != -1:
+            return text[fallback_idx:].strip()
+
+        fallback_idx = text.find('{')
+        if fallback_idx != -1:
+            return text[fallback_idx:].strip()
 
         return text
 

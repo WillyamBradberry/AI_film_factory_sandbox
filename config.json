@@ -16,7 +16,7 @@
   "providers": {
     "text_generation": "lm_studio",
     "vision_analysis": "lm_studio",
-    "use_reasoning": true
+    "use_reasoning": false
   },
   "default_prompt_rule_set": "flux2_klein",
   "prompt_rule_sets": {

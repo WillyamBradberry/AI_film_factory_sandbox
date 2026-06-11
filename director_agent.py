@@ -230,27 +230,38 @@ IMPORTANT:
         return instruction
 
     def _extract_json_snippet(self, text: str) -> str:
-        """Пытается извлечь JSON-переменную из ответа LLM, даже если вокруг есть пояснения."""
-        text = text.strip()
+        """Пытается извлечь JSON-переменную из ответа LLM, даже если вокруг есть пояснения.
 
+        Сначала пробует очистить thinking-префикс через _strip_thinking_content,
+        затем ищет JSON-массив или JSON-объект внутри текста.
+        """
+        text = text.strip()
+        if not text:
+            return text
+
+        # Шаг 1: Очистка markdown-блоков
         if hasattr(self.llm, '_clean_markdown_block'):
             text = self.llm._clean_markdown_block(text)
 
-        # Если ответ уже валидный JSON
-        if text.startswith('[') or text.startswith('{'):
-            return text
+        # Шаг 2: Очистка thinking-префикса (если _strip_thinking_content доступен)
+        from ai_provider import LLMProvider
+        cleaned = LLMProvider._strip_thinking_content(text)
+        if cleaned and (cleaned.startswith('[') or cleaned.startswith('{')):
+            return cleaned
 
-        # Ищем JSON-массив внутри текста
-        start = text.find('[')
-        end = text.rfind(']')
-        if start != -1 and end != -1 and end > start:
-            return text[start:end + 1]
+        # Шаг 3: Если текст всё ещё не начинается с JSON — ищем внутри
+        if not (text.startswith('[') or text.startswith('{')):
+            # Ищем JSON-массив внутри текста
+            start = text.find('[')
+            end = text.rfind(']')
+            if start != -1 and end != -1 and end > start:
+                return text[start:end + 1]
 
-        # Ищем JSON-объект внутри текста
-        start = text.find('{')
-        end = text.rfind('}')
-        if start != -1 and end != -1 and end > start:
-            return text[start:end + 1]
+            # Ищем JSON-объект внутри текста
+            start = text.find('{')
+            end = text.rfind('}')
+            if start != -1 and end != -1 and end > start:
+                return text[start:end + 1]
 
         return text
 
@@ -381,6 +392,81 @@ IMPORTANT:
         except Exception:
             return None
 
+    def _try_parse_json_prefix(self, text: str) -> tuple[object | None, bool]:
+        """Parses JSON from the beginning of text and ignores trailing noise."""
+        text = text.strip()
+        if not text:
+            return None, False
+
+        decoder = json.JSONDecoder()
+        try:
+            obj, idx = decoder.raw_decode(text)
+            # If there is valid JSON at the beginning, ignore any extra noise after it.
+            return obj, False
+        except json.JSONDecodeError:
+            return None, False
+
+    def _extract_objects_from_text(self, text: str) -> list | None:
+        """Попытаться выделить отдельные JSON-объекты из произвольного текста.
+
+        Скользящий парсер ищет объекты, балансируя фигурные скобки и корректируя
+        незавершённые строки/хвосты через _truncate_incomplete_tail для каждой
+        найденной подпоследовательности. Если удалось распарсить >=1 объекта,
+        возвращает список распарсенных объектов.
+        """
+        text = text or ""
+        n = len(text)
+        i = 0
+        found = []
+
+        while i < n:
+            if text[i] != '{':
+                i += 1
+                continue
+
+            j = i
+            stack = []
+            in_string = False
+            escaped = False
+
+            while j < n:
+                ch = text[j]
+                if in_string:
+                    if escaped:
+                        escaped = False
+                    elif ch == '\\':
+                        escaped = True
+                    elif ch == '"':
+                        in_string = False
+                else:
+                    if ch == '"':
+                        in_string = True
+                    elif ch == '{':
+                        stack.append('{')
+                    elif ch == '}':
+                        if stack:
+                            stack.pop()
+                            if not stack:
+                                # candidate object from i..j
+                                candidate = text[i:j+1]
+                                try:
+                                    obj = json.loads(candidate)
+                                    found.append(obj)
+                                except Exception:
+                                    repaired = self._truncate_incomplete_tail(candidate)
+                                    if repaired:
+                                        try:
+                                            obj = json.loads(repaired)
+                                            found.append(obj)
+                                        except Exception:
+                                            pass
+                                break
+                j += 1
+
+            i = j + 1
+
+        return found if found else None
+
     def _parse_json_response(self, result: str) -> object | None:
         shots, _truncated = self._parse_json_response_with_status(result)
         return shots
@@ -393,32 +479,59 @@ IMPORTANT:
         - was_truncated: True, если для парсинга пришлось обрезать/чинить
           оборванный хвост ответа (то есть модель, скорее всего, не закончила
           и есть смысл запросить продолжение).
+
+        Расширенная защита:
+        1. Прямой json.loads (если повезло)
+        2. _extract_json_snippet — очистка thinking-префикса + поиск JSON
+        3. _extract_complete_json_prefix — восстановление оборванного JSON
         """
         if not result:
             return None, False
 
+        # Шаг 0: Сразу пробуем распарсить как есть
         try:
             return json.loads(result), False
-        except json.JSONDecodeError as e1:
-            cleaned = self._extract_json_snippet(result)
-            if cleaned != result:
-                try:
-                    return json.loads(cleaned), False
-                except json.JSONDecodeError as e2:
-                    print(f"[-] Ошибка парсинга очищенного JSON: {e2}")
-                    print(f"    Очищенный ответ: {cleaned[:200]}")
+        except json.JSONDecodeError:
+            parsed, truncated = self._try_parse_json_prefix(result)
+            if parsed is not None:
+                return parsed, truncated
 
-            prefix = self._extract_complete_json_prefix(cleaned if cleaned else result)
-            if prefix and prefix != result:
-                try:
-                    return json.loads(prefix), True
-                except json.JSONDecodeError as e3:
-                    print(f"[-] Ошибка парсинга JSON из исправленного префикса: {e3}")
-                    print(f"    Исправленный префикс: {prefix[:200]}")
+        # Шаг 1: Очистка через _extract_json_snippet (thinking-префикс + поиск JSON)
+        from ai_provider import LLMProvider
+        cleaned = LLMProvider._strip_thinking_content(result)
+        if cleaned and cleaned != result:
+            print(f"[~] Thinking-префикс очищен: {len(result)} -> {len(cleaned)} символов")
+            result = cleaned
 
-            print(f"[-] Ошибка парсинга JSON из ответа LLM: {e1}")
-            print(f"    Ответ начинается с: {result[:200]}")
-            return None, False
+        cleaned = self._extract_json_snippet(result)
+        if cleaned != result:
+            parsed, truncated = self._try_parse_json_prefix(cleaned)
+            if parsed is not None:
+                return parsed, truncated
+            try:
+                return json.loads(cleaned), False
+            except json.JSONDecodeError as e2:
+                print(f"[-] Ошибка парсинга очищенного JSON: {e2}")
+                print(f"    Очищенный ответ: {cleaned[:200]}")
+
+        # Шаг 2: Исправление оборванного JSON
+        prefix = self._extract_complete_json_prefix(cleaned)
+        if prefix and prefix != result:
+            try:
+                return json.loads(prefix), True
+            except json.JSONDecodeError as e3:
+                print(f"[-] Ошибка парсинга JSON из исправленного префикса: {e3}")
+                print(f"    Исправленный префикс: {prefix[:200]}")
+
+        # Шаг 3: Попытка выделить отдельные JSON-объекты внутри текста
+        objects = self._extract_objects_from_text(result)
+        if objects:
+            print(f"[~] Извлечено {len(objects)} объектов из текста (fallback).")
+            return objects, False
+
+        print(f"[-] Ошибка парсинга JSON из ответа LLM")
+        print(f"    Ответ начинается с: {result[:300]}")
+        return None, False
 
     def analyze_draft_with_fallback(self, draft_text, max_continuations: int = 3,
                                     system_instruction_override: str | None = None):

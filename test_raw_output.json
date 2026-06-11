@@ -1,61 +1,62 @@
 [
   {
-    "shot_id": 1,
-    "cinematic_description": "Wide tracking shot of Commandante and Kracker running past a collapsed three-story building, spotting a pack of mutated dogs ahead in the distance.",
-    "reusable_prompt": "[Composition & Scene]: Low-angle wide tracking shot following two men sprinting along the rubble-strewn facade of a ruined three-story building, with a distant pack of feral animals visible thirty meters ahead near a paved road. The perspective emphasizes their urgency and the scale of the surrounding urban decay.\n\n[Subject - Команданте]: A rugged bearded man in his 30s with short dark hair and serious expression, wearing olive green hoodie, brown tactical pants, knee pads, leather bracers, holding assault rifle.\n\n[Subject - Крэкер]: A muscular man with short beard wearing baseball cap, grey t-shirt, tactical harness with knife, khaki pants and boots, standing full body in ruined street.\n\n[Art Style]: see style template\n\n[Lighting & Color]: see style template",
+    "shot_id": "SHOT_01",
+    "cinematic_description": "Wide establishing shot from behind as Commandante and Matt walk down a cracked asphalt road toward a looming destroyed three-story apartment complex. Dust hangs in the air, emphasizing the desolate urban sprawl. They are mid-conversation about contacting Mary via radio.",
+    "reusable_prompt": "[Composition & Scene]: Wide tracking shot from behind at waist height, following two survivors walking along a fractured urban street. In the distance stands a heavily damaged three-story residential building with exposed rebar and collapsed balconies. Dust particles float in the stagnant air, framing the desolate approach toward the structure's rear facade.\n[Subject - Commandante]: Male survivor, mid-30s, rugged build, short dark hair, heavy stubble, focused survivalist expression. Wears a worn tactical vest over a faded military jacket, cargo pants with multiple utility pockets, and scuffed combat boots. An AKSU assault rifle is securely slung across his chest, showing visible strap wear and metal fatigue.\n[Subject - Matt]: Male survivor, late-20s, lean build, messy dark hair, tense facial expression with furrowed brows. Wears a distressed canvas field shirt, tactical belt with ammunition pouches, reinforced knee pads, and heavy boots. A long assault rifle is slung over his back, straps crossing his shoulders.\n[Art Style]: see style template\n[Lighting & Color]: see style template",
     "main_characters": [
-      "Команданте",
-      "Крэкер"
+      "Commandante",
+      "Matt"
     ],
-    "location": "Ruined residential street"
+    "location": "Post-apocalyptic urban street approaching a destroyed three-story apartment complex"
   },
   {
-    "shot_id": 2,
-    "cinematic_description": "Dynamic overhead shot showing Commandante and Kracker fleeing around a building while pursued by mutated dogs and cats.",
-    "reusable_prompt": "[Composition & Scene]: High-angle aerial perspective capturing two men sprinting in a wide arc around the back of a dilapidated structure, closely trailed by four aggressive canines and three felines navigating through scattered concrete rubble. The elevated framing highlights their circular escape route and the relentless pursuit closing in from multiple directions.\n\n[Subject - Команданте]: A rugged bearded man in his 30s with short dark hair and serious expression, wearing olive green hoodie, brown tactical pants, knee pads, leather bracers, holding assault rifle.\n\n[Subject - Крэкер]: A muscular man with short beard wearing baseball cap, grey t-shirt, tactical harness with knife, khaki pants and boots, standing full body in ruined street.\n\n[Enemies - Мутанты (Крипер/Собака)]: Two feral mutated dogs with exposed muscles, glowing red eyes, spikes and rotten flesh patches, aggressive running poses with open jaws.\n\n[Art Style]: see style template\n\n[Lighting & Color]: see style template",
+    "shot_id": "SHOT_01",
+    "cinematic_description": "Wide establishing shot from behind as Commandante and Matt walk down a cracked asphalt road toward a looming destroyed three-story apartment complex. Dust hangs in the air, emphasizing the desolate urban sprawl. They are mid-conversation about contacting Mary via radio.",
+    "reusable_prompt": "[Composition & Scene]: Wide tracking shot from behind at waist height, following two survivors walking along a fractured urban street. In the distance stands a heavily damaged three-story residential building with exposed rebar and collapsed balconies. Dust particles float in the stagnant air, framing the desolate approach toward the structure's rear facade.\n[Subject - Commandante]: Male survivor, mid-30s, rugged build, short dark hair, heavy stubble, focused survivalist expression. Wears a worn tactical vest over a faded military jacket, cargo pants with multiple utility pockets, and scuffed combat boots. An AKSU assault rifle is securely slung across his chest, showing visible strap wear and metal fatigue.\n[Subject - Matt]: Male survivor, late-20s, lean build, messy dark hair, tense facial expression with furrowed brows. Wears a distressed canvas field shirt, tactical belt with ammunition pouches, reinforced knee pads, and heavy boots. A long assault rifle is slung over his back, straps crossing his shoulders.\n[Art Style]: see style template\n[Lighting & Color]: see style template",
     "main_characters": [
-      "Команданте",
-      "Крэкер"
+      "Commandante",
+      "Matt"
     ],
-    "location": "Back alley behind ruined apartments"
+    "location": "Post-apocalyptic urban street approaching a destroyed three-story apartment complex"
   },
   {
-    "shot_id": 3,
-    "cinematic_description": "Medium close-up of Kracker firing his rifle from the hip while running, striking a charging mutant dog in the jaw.",
-    "reusable_prompt": "[Composition & Scene]: Medium shot focused on a man in mid-stride firing a heavy rifle from the waist, with muzzle flash and impact debris visible as he engages a charging beast. The tight framing isolates the kinetic tension between the shooter and his target while capturing the chaotic motion of the sprint.\n\n[Subject - Крэкер]: A muscular man with short beard wearing baseball cap, grey t-shirt, tactical harness with knife, khaki pants and boots, standing full body in ruined street.\n\n[Enemies - Мутанты (Крипер/Собака)]: Two feral mutated dogs with exposed muscles, glowing red eyes, spikes and rotten flesh patches, aggressive running poses with open jaws.\n\n[Art Style]: see style template\n\n[Lighting & Color]: see style template",
+    "shot_id": "SHOT_02",
+    "cinematic_description": "Mid-shot over Commandante's shoulder as they round the corner of the building. Through the gap, ~30 meters ahead, a pack of fighting mutated creatures is visible. Matt points forward, his posture rigid with tension, switching to English in shock.",
+    "reusable_prompt": "[Composition & Scene]: Medium shot from behind Commandante’s right shoulder, looking past the crumbling concrete corner of the building toward an open alleyway ~30 meters away. A chaotic cluster of fighting mutated animals occupies the mid-ground, framed by broken brickwork and scattered debris.\n[Subject - Commandante]: Male survivor, mid-30s, rugged build, short dark hair, heavy stubble, focused survivalist expression. Wears a worn tactical vest over a faded military jacket, cargo pants with multiple utility pockets, and scuffed combat boots. An AKSU assault rifle is securely slung across his chest, showing visible strap wear and metal fatigue.\n[Subject - Matt]: Male survivor, late-20s, lean build, messy dark hair, tense facial expression with wide eyes and parted lips (speaking in English). Wears a distressed canvas field shirt, tactical belt with ammunition pouches, reinforced knee pads, and heavy boots. A long assault rifle is slung over his back, straps crossing his shoulders.\n[Enemies - Mutated Animals]: Post-apocalyptic feral dogs and cats engaged in brutal combat. Distorted anatomy, exposed muscle fibers, matted fur, sunken glowing eyes, jagged teeth, elongated limbs, scarred hides, moving with predatory aggression and unnatural joint flexibility.\n[Art Style]: see style template\n[Lighting & Color]: see style template",
     "main_characters": [
-      "Крэкер"
+      "Commandante",
+      "Matt"
     ],
-    "location": "Collapsed street intersection"
+    "location": "Corner of a destroyed three-story apartment building overlooking an alleyway"
   },
   {
-    "shot_id": 4,
-    "cinematic_description": "Action shot of Commandante vaulting over a fallen mutant while helping Kracker clear a tall wooden fence during their escape.",
-    "reusable_prompt": "[Composition & Scene]: Low-angle dynamic composition showing two men leaping over obstacles in sequence, one clearing a collapsed body mid-air while the other uses his hands to scale a weathered wooden barrier. The angled perspective exaggerates the physical exertion and emphasizes the narrow margin of safety as they flee.\n\n[Subject - Команданте]: A rugged bearded man in his 30s with short dark hair and serious expression, wearing olive green hoodie, brown tactical pants, knee pads, leather bracers, holding assault rifle.\n\n[Subject - Крэкер]: A muscular man with short beard wearing baseball cap, grey t-shirt, tactical harness with knife, khaki pants and boots, standing full body in ruined street.\n\n[Art Style]: see style template\n\n[Lighting & Color]: see style template",
+    "shot_id": "SHOT_03",
+    "cinematic_description": "Close-up dynamic angle. Commandante's hand grabs Matt's shoulder, pulling him hard behind the concrete cover. His face is visible over the edge of the wall, eyes wide with terror as he yells 'Run!'. The creatures' silhouettes are seen turning toward them in the background.",
+    "reusable_prompt": "[Composition & Scene]: Tight dynamic close-up at eye level, focusing on Commandante leaning out from behind a jagged concrete wall fragment. His hand grips Matt’s shoulder firmly. In the shallow depth of field background, distorted silhouettes of creatures snap their heads toward them.\n[Subject - Commandante]: Male survivor, mid-30s, rugged build, short dark hair, heavy stubble, focused survivalist expression. Wears a worn tactical vest over a faded military jacket, cargo pants with multiple utility pockets, and scuffed combat boots. An AKSU assault rifle is securely slung across his chest, showing visible strap wear and metal fatigue.\n[Subject - Matt]: Male survivor, late-20s, lean build, messy dark hair, tense facial expression with wide eyes and parted lips (speaking in English). Wears a distressed canvas field shirt, tactical belt with ammunition pouches, reinforced knee pads, and heavy boots. A long assault rifle is slung over his back, straps crossing his shoulders.\n[Enemies - Mutated Animals]: Post-apocalyptic feral dogs and cats engaged in brutal combat. Distorted anatomy, exposed muscle fibers, matted fur, sunken glowing eyes, jagged teeth, elongated limbs, scarred hides, moving with predatory aggression and unnatural joint flexibility.\n[Art Style]: see style template\n[Lighting & Color]: see style template",
     "main_characters": [
-      "Команданте",
-      "Крэкер"
+      "Commandante",
+      "Matt"
     ],
-    "location": "Wooden perimeter fence edge"
+    "location": "Behind a collapsed concrete wall fragment near the building corner"
   },
   {
-    "shot_id": 5,
-    "cinematic_description": "Interior shot from a dark garage doorway looking out at three mutated dogs sniffing the ground near broken gates, tension palpable.",
-    "reusable_prompt": "[Composition & Scene]: Eye-level medium shot framed from inside a dimly lit structure looking outward through an open doorway, where three feral animals are scattered across a cracked asphalt intersection investigating the air. The composition creates a claustrophobic boundary between the safe interior and the dangerous exterior environment.\n\n[Subject - Команданте]: A rugged bearded man in his 30s with short dark hair and serious expression, wearing olive green hoodie, brown tactical pants, knee pads, leather bracers, holding assault rifle.\n\n[Enemies - Мутанты (Крипер/Собака)]: Two feral mutated dogs with exposed muscles, glowing red eyes, spikes and rotten flesh patches, aggressive running poses with open jaws.\n\n[Art Style]: see style template\n\n[Lighting & Color]: see style template",
+    "shot_id": "SHOT_04",
+    "cinematic_description": "Low-angle tracking shot. Matt swings his rifle from his back to his hands in motion blur, both men sprinting parallel to the building facade. The entrance is blocked by massive rubble, collapsed canopies, and shattered glass. A stretched-out line of pursuers (dogs and cats) trails behind them.",
+    "reusable_prompt": "[Composition & Scene]: Low-angle dynamic tracking shot from the side, capturing motion as both men sprint parallel to a crumbling building facade. The foreground is littered with twisted metal, shattered glass shards, and collapsed concrete canopies blocking any entry point. Dust kicks up from their boots.\n[Subject - Commandante]: Male survivor, mid-30s, rugged build, short dark hair, heavy stubble, focused survivalist expression. Wears a worn tactical vest over a faded military jacket, cargo pants with multiple utility pockets, and scuffed combat boots. An AKSU assault rifle is securely slung across his chest, showing visible strap wear and metal fatigue.\n[Subject - Matt]: Male survivor, late-20s, lean build, messy dark hair, tense facial expression with wide eyes and parted lips (speaking in English). Wears a distressed canvas field shirt, tactical belt with ammunition pouches, reinforced knee pads, and heavy boots. A long assault rifle is slung over his back, straps crossing his shoulders.\n[Enemies - Mutated Animals]: Post-apocalyptic feral dogs and cats engaged in brutal combat. Distorted anatomy, exposed muscle fibers, matted fur, sunken glowing eyes, jagged teeth, elongated limbs, scarred hides, moving with predatory aggression and unnatural joint flexibility.\n[Art Style]: see style template\n[Lighting & Color]: see style template",
     "main_characters": [
-      "Команданте"
+      "Commandante",
+      "Matt"
     ],
-    "location": "Garage entrance threshold"
+    "location": "Along the rubble-choked facade of a destroyed three-story apartment building"
   },
   {
-    "shot_id": 6,
-    "cinematic_description": "Medium shot inside a wrecked garage room where Commandante and Tor stand smiling as a young dirty girl peeks from behind a curtain in the background.",
-    "reusable_prompt": "[Composition & Scene]: Medium group composition inside a damaged workshop space, with two men standing near scattered tools and supplies while a small figure emerges cautiously from a curtained alcove in the background. The framing balances the relief of survival against the sudden introduction of an unknown character.\n\n[Subject - Команданте]: A rugged bearded man in his 30s with short dark hair and serious expression, wearing olive green hoodie, brown tactical pants, knee pads, leather bracers, holding assault rifle.\n\n[Subject - Тор]: A muscular man in his 30s with long fiery red hair in a ponytail and thick red beard, intense expression, wearing black leather biker jacket with studs, white t-shirt, tactical gear, spiked bracers, shotgun on back.\n\n[Subject - Лара]: A young woman with dark messy shoulder-length hair and cautious expression, wearing oversized black hoodie and cargo pants, standing full body with hand near face.\n\n[Art Style]: see style template\n\n[Lighting & Color]: see style template",
+    "shot_id": "SHOT_05",
+    "cinematic_description": "Top-down aerial perspective. In the foreground, two cats and a dog lie dead in blood puddles on cracked pavement. Commandante and Matt run around the far corner of the building. Behind them, a stretched-out chase line of 4 dogs and 3 cats pursues. From the opposite side, two more mutated dogs are seen sprinting toward their path at the building's end.",
+    "reusable_prompt": "[Composition & Scene]: Direct top-down aerial view looking straight down onto cracked asphalt and debris. In the immediate foreground, two cats and a dog lie motionless in dark blood puddles. Further into the frame, Commandante and Matt round the far corner of a rectangular building block. A stretched-out chase line of four dogs and three cats trails behind them. At the opposite edge of the building, two additional mutated dogs sprint toward their convergence point.\n[Subject - Commandante]: Male survivor, mid-30s, rugged build, short dark hair, heavy stubble, focused survivalist expression. Wears a worn tactical vest over a faded military jacket, cargo pants with multiple utility pockets, and scuffed combat boots. An AKSU assault rifle is securely slung across his chest, showing visible strap wear and metal fatigue.\n[Subject - Matt]: Male survivor, late-20s, lean build, messy dark hair, tense facial expression with wide eyes and parted lips (speaking in English). Wears a distressed canvas field shirt, tactical belt with ammunition pouches, reinforced knee pads, and heavy boots. A long assault rifle is slung over his back, straps crossing his shoulders.\n[Enemies - Mutated Animals]: Post-apocalyptic feral dogs and cats engaged in brutal combat. Distorted anatomy, exposed muscle fibers, matted fur, sunken glowing eyes, jagged teeth, elongated limbs, scarred hides, moving with predatory aggression and unnatural joint flexibility.\n[Art Style]: see style template\n[Lighting & Color]: see style template",
     "main_characters": [
-      "Команданте",
-      "Тор",
-      "Лара"
+      "Commandante",
+      "Matt"
     ],
-    "location": "Wrecked garage interior"
+    "location": "Top-down view of the perimeter around a destroyed three-story apartment complex"
   }
 ]
