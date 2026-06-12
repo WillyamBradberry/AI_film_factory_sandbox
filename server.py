@@ -21,7 +21,7 @@ TARGET_GRAPHICS_MODEL = "flux-2-klein-9b-fp8.safetensors"
 DEFAULT_TARGET_STYLE = "Terminator 1"
 
 # Порог для автоматического chunked анализа (символов)
-CHUNKED_THRESHOLD = 2500
+CHUNKED_THRESHOLD = 3600
 
 
 def load_config():
@@ -72,6 +72,31 @@ def sanitize_filename(name: str) -> str:
     name = name.replace(' ', '_')
     name = re.sub(r'_+', '_', name).strip('_')
     return name or "Untitled"
+
+
+def _next_try_suffix(md_path: str, img_path: str) -> str:
+    """Определяет суффикс _tryN для файлов, если они уже существуют.
+    
+    Если md_path и img_path не существуют — возвращает '' (чистый первый проход).
+    Иначе находит наименьший N, при котором md_path и img_path с суффиксом
+    не существуют, и возвращает '_try{N}'.
+    """
+    if not os.path.exists(md_path) and not os.path.exists(img_path):
+        return ""
+
+    base_md, ext_md = os.path.splitext(md_path)
+    base_img, ext_img = os.path.splitext(img_path)
+
+    n = 2
+    while True:
+        suffix = f"_try{n}"
+        candidate_md = f"{base_md}{suffix}{ext_md}"
+        candidate_img = f"{base_img}{suffix}{ext_img}"
+        if not os.path.exists(candidate_md) and not os.path.exists(candidate_img):
+            return suffix
+        n += 1
+        if n > 100:  # Предохранитель
+            return f"_try{n}"
 
 
 def _draft_name_to_analysis_filename(draft_filename: str) -> str:
@@ -161,11 +186,29 @@ def run_pipeline(draft_filename=None):
     ref_manager = ReferenceManager()
     canvas_gen = CanvasGenerator(columns=6, row_gap=200)
 
+    # --- Подготовка временного клиента Comfy (только для освобождения VRAM, не автозапуск) ---
+    temp_comfy = ComfyUIClient(
+        server_address=config.get("comfyui_api_url", "http://127.0.0.1:8188"),
+        comfyui_path=config.get("comfyui_path"),
+        auto_start=False,
+        launcher_path=config.get("comfyui_launcher_path")
+    )
+
     # --- LM Studio: автозапуск если не запущен ---
     lm_studio = LMStudioClient(
         base_url=config.get("lm_studio_api_url", "http://localhost:1234"),
         launch_path=config.get("lm_studio_path") if config.get("auto_start_lm_studio", True) else None
     )
+
+    # ВСЕГДА проверяем ComfyUI и чистим его VRAM перед работой с LM Studio,
+    # чтобы избежать конфликта GPU-памяти независимо от того, запущен LM Studio или нет.
+    print("[~] Проверяю ComfyUI и освобождаю VRAM перед работой с LM Studio...")
+    try:
+        if temp_comfy.is_available(timeout=2):
+            temp_comfy.free_memory()
+    except Exception:
+        pass
+
     if not lm_studio.ensure_available(timeout=30):
         print("[-] LM Studio недоступен. Прекращаю запуск.")
         return
@@ -175,6 +218,7 @@ def run_pipeline(draft_filename=None):
         server_address=config.get("comfyui_api_url", "http://127.0.0.1:8188"),
         comfyui_path=config.get("comfyui_path"),
         auto_start=config.get("auto_start_comfyui", True),
+        startup_timeout=config.get("comfyui_startup_timeout", 120),
         launcher_path=config.get("comfyui_launcher_path")
     )
 
@@ -242,6 +286,37 @@ def run_pipeline(draft_filename=None):
     elif isinstance(raw_shots_data, list):
         shots_list = raw_shots_data
 
+    # ФИЛЬТР: отбрасываем пустые/битые кадры (без описания, без персонажей, без локации)
+    def _is_valid_shot(shot: dict) -> bool:
+        if not isinstance(shot, dict):
+            return False
+        desc = shot.get("description") or shot.get("cinematic_description") or ""
+        chars = shot.get("characters") or shot.get("main_characters") or []
+        location = shot.get("location") or ""
+        if desc.strip():
+            return True
+        if isinstance(chars, list) and len(chars) > 0:
+            return True
+        if location.strip() and location.strip().lower() != "неизвестно":
+            return True
+        return False
+
+    valid_shots = [s for s in shots_list if isinstance(s, dict) and _is_valid_shot(s)]
+    filtered_count = len(shots_list) - len(valid_shots)
+    if filtered_count > 0:
+        print(f"[!] Отфильтровано {filtered_count} пустых/битых кадров (из {len(shots_list)})")
+        shots_list = valid_shots
+
+    if not shots_list:
+        print("[-] После фильтрации пустых кадров не осталось ни одного валидного кадра. Прекращаю.")
+        return
+
+    # Переприсваиваем shot_id последовательно 1..N, чтобы устранить дублирование
+    # из chunked анализа (каждая сцена нумерует с 1)
+    for idx, shot in enumerate(shots_list):
+        if isinstance(shot, dict):
+            shot["shot_id"] = idx + 1
+
     # 4а. Сохраняем ПОЛНЫЙ анализ
     print(f"[+] Шаг 4а: Сохранение полного анализа сценария...")
     analysis_filename = _draft_name_to_analysis_filename(draft_filename)
@@ -254,9 +329,19 @@ def run_pipeline(draft_filename=None):
 
     providers = config.get("providers", {})
     comfy_required = providers.get("image_generation", "").lower() == "comfyui" or providers.get("text_generation", "").lower() != "gemini"
+    
+    # Словарь для хранения актуальных имён файлов (с учётом суффикса _tryN)
+    actual_filenames = {}
 
     if comfy_required:
         print("[+] Проверка ComfyUI и освобождение VRAM перед генерацией графики...")
+        # Перед запуском Comfy — убедимся, что LM Studio выгрузил свои модели
+        try:
+            if lm_studio.is_available(timeout=2):
+                ModelUnloader(lm_studio).free_vram()
+        except Exception:
+            pass
+
         if not comfy.ensure_gpu_free():
             print("[-] Не удалось гарантировать свободную VRAM ComfyUI. Прекращаю генерацию графики.")
             return
@@ -266,6 +351,9 @@ def run_pipeline(draft_filename=None):
     # Инициализируем PromptBuilder для сборки финальных промптов
     prompt_builder = PromptBuilder(BASE_DIR, config)
     print(f"[+] PromptBuilder инициализирован для сборки финальных промптов")
+
+    # Инициализируем один экземпляр ModelUnloader для всего цикла (избегаем дублирующих HTTP-запросов)
+    model_unloader = ModelUnloader(lm_studio)
 
     for shot in shots_list:
         if not isinstance(shot, dict):
@@ -331,6 +419,20 @@ def run_pipeline(draft_filename=None):
         md_path_full = os.path.join(shots_dir, md_filename)
         img_path_full = os.path.join(shots_dir, img_filename)
 
+        # Определяем суффикс _tryN, если файлы уже существуют
+        try_suffix = _next_try_suffix(md_path_full, img_path_full)
+        if try_suffix:
+            md_filename = f"shot_{sid}{try_suffix}.md"
+            img_filename = f"shot_{sid}{try_suffix}_lineart.jpg"
+            md_path_full = os.path.join(shots_dir, md_filename)
+            img_path_full = os.path.join(shots_dir, img_filename)
+        
+        # Сохраняем актуальные имена файлов для данного кадра
+        actual_filenames[sid] = {
+            "md_filename": md_filename,
+            "img_filename": img_filename,
+        }
+
         lines = [
             "---",
             "type: shot",
@@ -363,7 +465,7 @@ def run_pipeline(draft_filename=None):
 
         if not os.path.exists(img_path_full):
             print(f"[~] [LM Studio] Unloading model before frame {sid}...")
-            ModelUnloader(lm_studio).free_vram()
+            model_unloader.free_vram(verbose=False)
 
             print(f"[~] [ComfyUI] Generating image for frame {sid}...")
             comfy.generate_image(
@@ -382,19 +484,23 @@ def run_pipeline(draft_filename=None):
     print(f"[+] Всего обработано карточек: {len(shots_list)}")
 
     # 5. Сборка холста-сетки Obsidian Canvas
+    # Пути в .canvas файле должны быть относительно корня Obsidian vault (D:\projects\KP\comic)
     print(f"[+] Шаг 5: Сборка холста-сетки Obsidian Canvas...")
     canvas_ready_shots = []
     for shot in shots_list:
         if not isinstance(shot, dict):
             continue
         sid = shot.get("shot_id") or shot.get("id") or "000"
-        md_filename = f"shot_{sid}.md"
-        img_filename = f"shot_{sid}_lineart.jpg"
+        
+        # Используем актуальные имена файлов (с учётом суффикса _tryN)
+        filenames = actual_filenames.get(sid, {})
+        md_filename = filenames.get("md_filename", f"shot_{sid}.md")
+        img_filename = filenames.get("img_filename", f"shot_{sid}_lineart.jpg")
 
         canvas_ready_shots.append({
             "shot_id": sid,
-            "md_path": f"03_Shots/{episode_folder}/{md_filename}",
-            "img_path": f"03_Shots/{episode_folder}/{img_filename}"
+            "md_path": f"AI_Film_Factory_Sandbox/03_Shots/{episode_folder}/{md_filename}",
+            "img_path": f"AI_Film_Factory_Sandbox/03_Shots/{episode_folder}/{img_filename}"
         })
 
     canvas_gen.generate_storyboard(canvas_ready_shots, canvas_path, analysis_md_path=analysis_rel_path)

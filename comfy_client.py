@@ -186,7 +186,7 @@ class ComfyUIClient:
         if timeout is None:
             timeout = self.startup_timeout
 
-        if self.is_available(timeout=5):
+        if self.is_available(timeout=10):
             print("[ComfyUI] Сервер уже запущен.")
             return True
 
@@ -210,12 +210,13 @@ class ComfyUIClient:
             print(f"[-] Ошибка при старте ComfyUI: {e}")
             return False
 
+        print(f"[ComfyUI] Ожидаю запуск ComfyUI (таймаут {timeout} сек)...")
         start = time.time()
         while time.time() - start < timeout:
-            if self.is_available(timeout=5):
+            if self.is_available(timeout=10):
                 print("[ComfyUI] ComfyUI доступен после автозапуска.")
                 return True
-            time.sleep(1)
+            time.sleep(2)
 
         print("[-] ComfyUI не стал доступен за отведенное время.")
         return False
@@ -363,12 +364,15 @@ class ComfyUIClient:
             style_block: Блок визуального стиля из stylesheet.md (или None для дефолтного)
         """
 
-        negative = "photo, photorealistic, realism, 3d render, low quality, deformed mutated hands, blurry, color, colorful"
+        # FLUX2 не требует негативного промпта — используем пустую строку
+        negative = ""
 
+        # Стиль берётся ТОЛЬКО из stylesheet.md (загружается в server.py)
         if style_block:
             full_positive = f"({prompt})\n\n{style_block}"
         else:
-            full_positive = f"({prompt}), black and white comic book lineart style, clean ink contours, graphic novel style, high contrast, stylized sketch"
+            # Fallback: просто промпт без стиля
+            full_positive = prompt
 
         import random
         seed = random.randint(1, 1000000000)
@@ -480,21 +484,26 @@ class ComfyUIClient:
         """Проверяет, загружена ли хотя бы одна модель в ComfyUI."""
         return bool(self.get_loaded_models(timeout))
 
-    def ensure_gpu_free(self, timeout: int = 10) -> bool:
+    def ensure_gpu_free(self, timeout: int = 30) -> bool:
         """Проверяет ComfyUI и выгружает модели, если они загружены.
 
         Если сервер недоступен — пытается автозапустить (если auto_start=True).
+        
+        Args:
+            timeout: Таймаут для проверки доступности ComfyUI (по умолчанию 30 сек).
         """
         if not self.is_available(timeout):
             if self.auto_start and (self.comfyui_path or self.launcher_path):
                 print("[ComfyUI] Сервер не найден — пытаюсь автозапустить ComfyUI...")
-                if not self.start_comfyui(timeout=timeout):
+                if not self.start_comfyui():
                     print("[-] Не удалось запустить ComfyUI.")
                     return False
             else:
                 print("[-] ComfyUI недоступен для проверки VRAM.")
                 return False
 
+        # Ждём, пока ComfyUI полностью загрузится (модели могут ещё загружаться)
+        print("[ComfyUI] Проверяю статус VRAM...")
         loaded = self.get_loaded_models(timeout)
         if not loaded:
             print("[ComfyUI] VRAM свободна, модели не загружены.")

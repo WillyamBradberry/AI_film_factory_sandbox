@@ -16,44 +16,8 @@ from typing import Optional
 from character_registry import CharacterRegistry
 
 
-class StyleRegistry:
-    """Реестр стилей из styles_registry.json."""
-
-    def __init__(self, base_dir: str):
-        rules_dir = os.path.normpath(os.path.join(base_dir, "05_Prompt_Rules"))
-        self.styles_path = os.path.join(rules_dir, "styles_registry.json")
-        self._styles: dict[str, dict] = {}
-        self._load()
-
-    def _load(self):
-        if not os.path.exists(self.styles_path):
-            print(f"[-] Файл стилей не найден: {self.styles_path}")
-            return
-        try:
-            with open(self.styles_path, "r", encoding="utf-8") as f:
-                data = json.load(f)
-            self._styles = data.get("styles", {})
-            print(f"[+] Загружено стилей: {len(self._styles)}")
-        except Exception as e:
-            print(f"[-] Ошибка загрузки стилей: {e}")
-
-    def get_style(self, style_key: str) -> Optional[dict]:
-        """Возвращает стиль по ключу."""
-        return self._styles.get(style_key.lower())
-
-    def get_style_tokens(self, style_key: str) -> str:
-        """Возвращает токены стиля."""
-        style = self.get_style(style_key)
-        if style:
-            return style.get("tokens", "")
-        return ""
-
-    def get_style_negative(self, style_key: str) -> str:
-        """Возвращает негативные токены стиля."""
-        style = self.get_style(style_key)
-        if style:
-            return style.get("negative_tokens", "")
-        return ""
+# Стили загружаются ТОЛЬКО из stylesheet.md через style_loader в server.py.
+# styles_registry.json больше не используется.
 
 
 class SceneTemplateRegistry:
@@ -98,7 +62,6 @@ class PromptBuilder:
         self.base_dir = base_dir
         self.config = config or {}
         self.character_registry = CharacterRegistry(base_dir)
-        self.style_registry = StyleRegistry(base_dir)
         self.scene_registry = SceneTemplateRegistry(base_dir)
 
     def build_prompt(
@@ -168,13 +131,10 @@ class PromptBuilder:
         if monster_descriptions:
             parts.append(". ".join(monster_descriptions))
 
-        # 5. Добавляем стиль
-        if not style_key:
-            style_key = self.config.get("target_style", "lineart")
-        style_tokens = self.style_registry.get_style_tokens(style_key)
-        if style_tokens:
-            parts.append(style_tokens)
-
+        # 5. Стиль не добавляется — он передаётся отдельно через style_block
+        #    из stylesheet.md в server.py -> comfy.generate_image()
+        #    (см. server.py строки 407-408)
+        
         # 6. Добавляем шаблон сцены
         if not scene_type:
             scene_type = self._detect_scene_type(shot_data, parsed_sections)
@@ -208,25 +168,15 @@ class PromptBuilder:
     def build_negative_prompt(
         self, style_key: Optional[str] = None
     ) -> str:
-        """Собирает негативный промпт.
+        """Возвращает пустой негативный промпт (для FLUX2 не нужен).
 
         Args:
-            style_key: Ключ стиля для получения негативных токенов.
+            style_key: Не используется (заглушка для совместимости).
 
         Returns:
-            Негативный промпт для ComfyUI.
+            Всегда пустая строка.
         """
-        negative_parts = [
-            "photo, photorealistic, realism, 3d render, low quality, "
-            "deformed mutated hands, blurry, color, colorful"
-        ]
-
-        if style_key:
-            style_negative = self.style_registry.get_style_negative(style_key)
-            if style_negative:
-                negative_parts.append(style_negative)
-
-        return ", ".join(negative_parts)
+        return ""
 
     def get_reference_images(
         self, characters: list[str], max_images: int = 7

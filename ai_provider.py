@@ -4,7 +4,10 @@ import os
 import requests
 from PIL import Image
 from io import BytesIO
+from dotenv import load_dotenv
 
+
+load_dotenv()  # Загружает переменные окружения из .env файла (например, GEMINI_API_KEY)
 
 class LLMProvider:
     """Универсальный LLM-провайдер для Gemini и LM Studio."""
@@ -149,7 +152,8 @@ class LLMProvider:
     def _call_gemini_text(self, system_instruction: str, prompt: str) -> str | None:
         """Отправляет текстовый запрос в Gemini API."""
         model = str(self.config.get("gemini_model", "gemini-2.5-flash")).strip()
-        api_key = str(self.config.get("gemini_api_key", "")).strip()
+        # api_key = str(self.config.get("gemini_api_key", "")).strip()
+        api_key = os.getenv("GEMINI_API_KEY", "").strip()
         if not api_key:
             print("[-] Gemini API key не указан в config.json")
             return None
@@ -184,9 +188,9 @@ class LLMProvider:
     def _call_gemini_vision(self, image_path: str, system_instruction: str) -> str | None:
         """Отправляет изображение в Gemini Vision API."""
         model = str(self.config.get("gemini_vision_model") or self.config.get("gemini_model", "gemini-2.5-flash")).strip()
-        api_key = str(self.config.get("gemini_api_key", "")).strip()
+        api_key = os.getenv("GEMINI_API_KEY", "").strip()
         if not api_key:
-            print("[-] Gemini API key не указан в config.json")
+            print("[-] Gemini API key не указан в .env (GEMINI_API_KEY)")
             return None
 
         b64_image, mime = self._encode_image(image_path)
@@ -416,3 +420,9 @@ class LLMProvider:
         else:
             print(f"[-] Неизвестный провайдер '{provider}' для vision_analysis. Используется LM Studio.")
             return self._call_lm_studio_vision(image_path, system_instruction)
+
+if __name__ == "__main__":
+    load_dotenv()
+    api_key = os.getenv("GEMINI_API_KEY", "").strip()
+    print("API key loaded:", bool(api_key))
+    print("API key prefix:", api_key[:10] + "..." if api_key else "NOT FOUND")

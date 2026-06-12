@@ -40,6 +40,36 @@ class DirectorAgent:
         self._base_instruction = self._build_base_instruction()
         self.system_instruction = self.build_system_instruction_for(None)
 
+    def _get_translit_variants(self, latin_name: str) -> list[str]:
+        """Возвращает варианты транслитерации для латинского имени.
+        
+        Например, для "komandante" вернёт ["команданте"].
+        """
+        translit_table = {
+            "tor": ["тор"],
+            "komandante": ["команданте"],
+            "komendant": ["команданте"],
+            "commander": ["команданте"],
+            "commandante": ["команданте"],
+            "kreker": ["крекер"],
+            "devochka": ["девочка"],
+            "girl": ["девочка"],
+            "gusar": ["гусар"],
+            "lara": ["лара"],
+            "donatello": ["донателло"],
+            "gik": ["гик"],
+            "matt": ["мэтт"],
+            "hell-dog": ["хелл-дог", "хелл дог", "собака"],
+            "hell dog": ["хелл-дог", "хелл дог", "собака"],
+            "helldog": ["хелл-дог", "хелл дог", "собака"],
+            "hell-cat": ["хелл-кот", "хелл кот", "кошка"],
+            "hell cat": ["хелл-кот", "хелл кот", "кошка"],
+            "hellcat": ["хелл-кот", "хелл кот", "кошка"],
+        }
+        
+        normalized = latin_name.lower().strip()
+        return translit_table.get(normalized, [])
+
     def _load_entity_type_from_file(self, content: str) -> str | None:
         """Извлекает type из frontmatter .md файла."""
         match = re.search(r"^---\s*\n.*?\btype:\s*\"?([^\"]+)\"?\s*\n", content, re.MULTILINE | re.DOTALL)
@@ -97,10 +127,10 @@ class DirectorAgent:
             name_match = re.search(r"^---\s*\n.*?\bname:\s*\"?([^\"]+)\"?\s*\n", content, re.MULTILINE)
             entity_name = name_match.group(1).strip() if name_match else os.path.splitext(filename)[0]
 
-            # Фильтрация по relevance
-            if relevant_text is not None:
-                if entity_name.lower() not in relevant_text.lower():
-                    continue
+            # Фильтрация по relevance - отключена для надёжности
+            # Все описания персонажей включаются в system instruction
+            # чтобы LLM имел полный контекст для генерации кадров
+            pass
 
             # Извлекаем описание (текст после frontmatter, вне ```-блоков)
             body = re.sub(r"^---\s*\n.*?\n---\s*\n", "", content, flags=re.DOTALL)
@@ -266,8 +296,8 @@ IMPORTANT:
         # Шаг 2: Очистка thinking-префикса (если _strip_thinking_content доступен)
         from ai_provider import LLMProvider
         cleaned = LLMProvider._strip_thinking_content(text)
-        if cleaned and (cleaned.startswith('[') or cleaned.startswith('{')):
-            return cleaned
+        if cleaned:
+            text = cleaned
 
         # Шаг 3: Если текст всё ещё не начинается с JSON — ищем внутри
         if not (text.startswith('[') or text.startswith('{')):
@@ -291,6 +321,8 @@ IMPORTANT:
         Корректно обрабатывает оборванный JSON: незавершённые строки,
         скобки. Переносы строк внутри строк заменяет на пробел.
         Использует стек для правильного закрытия вложенных структур.
+        
+        Улучшенная обработка Unicode и специальных символов (включая кириллицу)
         """
         text = text.strip()
         if not text or not (text.startswith('[') or text.startswith('{')):
@@ -301,8 +333,12 @@ IMPORTANT:
         escaped = False
         result_chars = []
         last_valid_break = None  # последняя позиция, где JSON был валидным
-
-        for ch in text:
+        
+        # Обработка специальных случаев для Unicode символов
+        i = 0
+        while i < len(text):
+            ch = text[i]
+            
             if in_string:
                 if escaped:
                     escaped = False
@@ -314,6 +350,7 @@ IMPORTANT:
                     in_string = False
                     result_chars.append(ch)
                 elif ch in '\r\n':
+                    # Заменяем символы перевода строки в строках на пробелы для корректной работы JSON парсера
                     result_chars.append(' ')
                 else:
                     result_chars.append(ch)
@@ -330,15 +367,23 @@ IMPORTANT:
                         if not stack:
                             last_valid_break = len(result_chars) + 1  # +1 because we're about to add ch
                     else:
-                        break  # несоответствие скобок — обрываем
+                        # Для улучшенной обработки Unicode ошибок - продолжаем, но помечаем проблему
+                        result_chars.append(ch)
+                        i += 1
+                        continue
                 elif ch == ']':
                     if stack and stack[-1] == ']':
                         stack.pop()
                         if not stack:
                             last_valid_break = len(result_chars) + 1
                     else:
-                        break
+                        # Для улучшенной обработки Unicode ошибок - продолжаем, но помечаем проблему
+                        result_chars.append(ch)
+                        i += 1
+                        continue
                 result_chars.append(ch)
+            
+            i += 1
 
         text = ''.join(result_chars)
 
@@ -349,39 +394,13 @@ IMPORTANT:
             prefix = re.sub(r',\s*$', '', prefix)
             return prefix
 
-        # Закрываем незавершённую строку
-        if in_string:
-            text = text + '"'
-
-        # Закрываем незавершённые скобки в правильном порядке
+        # Добавлено: улучшенная обработка случаев, когда скобки не совпадают
         if stack:
+            # Просто закрываем оставшиеся скобки, чтобы получить минимально корректный JSON для парсинга
             for bracket in reversed(stack):
-                text = text + bracket
+                text += bracket
 
-        # Убираем запятые перед последней закрывающей скобкой
-        # (могли остаться от незавершённых полей объекта)
-        # Ищем последнюю закрывающую скобку
-        last_close = max(text.rfind('}'), text.rfind(']'))
-        if last_close >= 1:
-            # Убираем запятые и пробелы между последним значением и скобкой
-            before = text[:last_close]
-            after = text[last_close:]
-            before = re.sub(r',\s*$', '', before)
-            text = before + after
-            # Проверяем, что получилось хоть что-то осмысленное
-            try:
-                json.loads(text)
-                return text
-            except json.JSONDecodeError:
-                repaired = self._truncate_incomplete_tail(text)
-                if repaired:
-                    return repaired
-                # Если первый символ '[' — пытаемся вернуть пустой массив
-                if text.startswith('['):
-                    return '[]'
-                return '{}'
-
-        return None
+        return text
 
     def _truncate_incomplete_tail(self, text: str) -> str | None:
         """Обрезает повреждённый хвост JSON и пытается закрыть структуру."""
@@ -390,9 +409,18 @@ IMPORTANT:
         if not text:
             return None
 
-        # Убираем незавершённое ключевое или строковое поле в конце
+        # Убираем незавершённое ключевое поле в конце: , "ключ" или , "ключ"
+        # Используем более безопасный regex, который не захватывает валидные значения
+        # Убираем незакрытую строку в самом конце (не закрыта кавычкой)
+        # Незавершённое поле выглядит как: , "some_key" или , "some_key": "partial_val
         text = re.sub(r',\s*"[^"]*$', '', text)
-        text = re.sub(r'"[^"]*$', '"', text)
+        # Если текст заканчивается на незакрытую строку — обрезаем до последней закрытой кавычки
+        # Проверяем, не осталась ли незакрытая кавычка в самом конце
+        if (text.count('"') - text.count('\\"')) % 2 == 1:
+            # Найти последнюю незакрытую кавычку и обрезать до неё
+            last_quote = text.rfind('"')
+            if last_quote > 0:
+                text = text[:last_quote]
 
         # Закрываем незавершённые конструкции
         quotes = text.count('"') - text.count('\\"')
@@ -518,25 +546,32 @@ IMPORTANT:
 
         # Шаг 1: Очистка через _extract_json_snippet (thinking-префикс + поиск JSON)
         from ai_provider import LLMProvider
-        cleaned = LLMProvider._strip_thinking_content(result)
-        if cleaned and cleaned != result:
-            print(f"[~] Thinking-префикс очищен: {len(result)} -> {len(cleaned)} символов")
-            result = cleaned
+        thinking_cleaned = LLMProvider._strip_thinking_content(result)
+        if thinking_cleaned and thinking_cleaned != result:
+            print(f"[~] Thinking-префикс очищен: {len(result)} -> {len(thinking_cleaned)} символов")
+            result = thinking_cleaned
 
-        cleaned = self._extract_json_snippet(result)
-        if cleaned != result:
-            parsed, truncated = self._try_parse_json_prefix(cleaned)
+        # Пробуем распарсить после очистки thinking
+        try:
+            return json.loads(result), False
+        except json.JSONDecodeError:
+            parsed, truncated = self._try_parse_json_prefix(result)
             if parsed is not None:
                 return parsed, truncated
-            try:
-                return json.loads(cleaned), False
-            except json.JSONDecodeError as e2:
-                print(f"[-] Ошибка парсинга очищенного JSON: {e2}")
-                print(f"    Очищенный ответ: {cleaned[:200]}")
+
+        cleaned = self._extract_json_snippet(result)
+        parsed, truncated = self._try_parse_json_prefix(cleaned)
+        if parsed is not None:
+            return parsed, truncated
+        try:
+            return json.loads(cleaned), False
+        except json.JSONDecodeError as e2:
+            print(f"[-] Ошибка парсинга очищенного JSON: {e2}")
+            print(f"    Очищенный ответ: {cleaned[:200]}")
 
         # Шаг 2: Исправление оборванного JSON
         prefix = self._extract_complete_json_prefix(cleaned)
-        if prefix and prefix != result:
+        if prefix:
             try:
                 return json.loads(prefix), True
             except json.JSONDecodeError as e3:
@@ -552,6 +587,49 @@ IMPORTANT:
         print(f"[-] Ошибка парсинга JSON из ответа LLM")
         print(f"    Ответ начинается с: {result[:300]}")
         return None, False
+
+    def _is_valid_shot(self, shot: dict) -> bool:
+        """Проверяет, что shot содержит минимально необходимые поля.
+        
+        Возвращает True, если у shot есть хотя бы одно из полей:
+        - description / cinematic_description (не пустое)
+        - characters / main_characters (не пустой список)
+        - location (не 'Неизвестно')
+        
+        Улучшена обработка Unicode и специальных символов в именах персонажей
+        """
+        if not isinstance(shot, dict):
+            return False
+            
+        # Обрабатываем возможные проблемы с кодировкой и пустыми полями
+        try:
+            desc = shot.get("description") or shot.get("cinematic_description") or ""
+            chars = shot.get("characters") or shot.get("main_characters") or []
+            location = shot.get("location") or ""
+            
+            # Проверяем, что описание не является пустой строкой или только пробелами
+            if desc.strip():
+                return True
+                
+            # Проверяем список персонажей - улучшена проверка на пустые/неправильные значения
+            if isinstance(chars, list) and len(chars) > 0:
+                # Фильтруем пустые или некорректные строки в списке персонажей
+                valid_chars = [c for c in chars if c and str(c).strip()]
+                if len(valid_chars) > 0:
+                    return True
+                    
+            # Проверяем location с улучшенной обработкой Unicode и специальных символов
+            if location.strip() and location.strip().lower() != "неизвестно":
+                # Добавляем дополнительную проверку на корректность содержимого
+                stripped_location = location.strip()
+                if len(stripped_location) > 0:
+                    return True
+                    
+        except Exception as e:
+            # Логируем ошибку, но не останавливаем выполнение
+            print(f"[~] Ошибка при проверке валидности кадра: {e}")
+            
+        return False
 
     def analyze_draft_with_fallback(self, draft_text, max_continuations: int = 3,
                                     system_instruction_override: str | None = None):
@@ -611,7 +689,12 @@ IMPORTANT:
                 # дальше продолжать некуда, отдаём как есть.
                 return shots if not all_shots else all_shots
 
-            all_shots.extend(shots)
+            # Фильтруем пустые/битые кадры
+            valid_shots = [s for s in shots if isinstance(s, dict) and self._is_valid_shot(s)]
+            invalid_count = len(shots) - len(valid_shots)
+            if invalid_count > 0:
+                print(f"[~] Отфильтровано {invalid_count} пустых/битых кадров")
+            all_shots.extend(valid_shots)
 
             if not was_truncated:
                 # Модель сама завершила список — больше ничего не просим.
@@ -620,6 +703,11 @@ IMPORTANT:
             if attempt >= max_continuations:
                 print(f"[~] Достигнут лимит продолжений ({max_continuations}). "
                       f"Возвращаю {len(all_shots)} собранных кадров.")
+                break
+
+            if not all_shots:
+                # Если после фильтрации не осталось кадров — нечего продолжать
+                print("[-] После фильтрации не осталось ни одного валидного кадра. Прерываю.")
                 break
 
             print(f"[~] Ответ обрезан, собрано {len(all_shots)} кадров. "

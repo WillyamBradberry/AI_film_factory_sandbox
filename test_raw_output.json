@@ -1,73 +1,61 @@
 [
   {
-    "shot_id": "..."
-  },
-  {
-    "shot_id": "shot_01",
-    "cinematic_description": "Low angle wide shot. Команданте and Мэтт peek from behind rubble, spotting a pack of feral dogs and cats lurking at the end of the ruined alley.",
-    "reusable_prompt": "[Composition]: Low angle wide framing, characters crouched behind debris on left, distant pack visible ahead.\n[Subject]: Команданте, Мэтт\n[Enemies]: mutt-dog-pack, mutt-cat-pack\n[Style]: lineart\n[Lighting]: natural overcast",
+    "shot_id": 1,
+    "cinematic_description": "Commandante and Matt sprint around the corner of a ruined three-story building, suddenly facing a pack of approaching mutant dogs. Dust kicks up behind them.",
+    "reusable_prompt": "[Composition]: Wide tracking shot, low angle, running figures dodging debris, ruined facade background.\n[Subject]: Команданте, Мэтт\n[Enemies]: mutant-dog\n[Style]: lineart\n[Lighting]: harsh daylight",
     "main_characters": [
       "Команданте",
       "Мэтт"
     ],
-    "location": "Ruined apartment alleyway"
+    "location": "ruined apartment building exterior"
   },
   {
-    "shot_id": "shot_02",
-    "cinematic_description": "High bird's eye view. The pair sprints around the building block, pursued by a stretched-out line of dogs and cats. Two more dogs approach from the opposite side.",
-    "reusable_prompt": "[Composition]: High overhead angle, dynamic diagonal movement lines, characters running along debris path with trailing pack behind.\n[Subject]: Команданте, Мэтт\n[Enemies]: mutt-dog-pack, mutt-cat-pack\n[Style]: lineart\n[Lighting]: high contrast daylight",
+    "shot_id": 2,
+    "cinematic_description": "High overhead view showing the duo running in a wide arc, while two dogs sprint toward them from the opposite side, closing the trap.",
+    "reusable_prompt": "[Composition]: Top-down aerial view, dynamic diagonal composition, scattered debris.\n[Subject]: Команданте, Мэтт\n[Enemies]: mutant-dog\n[Style]: lineart\n[Lighting]: overcast daylight",
     "main_characters": [
       "Команданте",
       "Мэтт"
     ],
-    "location": "Building perimeter chase path"
+    "location": "street intersection near ruins"
   },
   {
-    "shot_id": "shot_03",
-    "cinematic_description": "Mid-shot tracking frame. Мэтт fires his rifle from the hip while running. A dog leaps toward him, jaw shattered by the round, body frozen mid-air.",
-    "reusable_prompt": "[Composition]: Medium tracking shot at waist level, motion blur lines, character firing weapon off-hip while sprinting right to left.\n[Subject]: Мэтт\n[Enemies]: mutt-dog-leaper\n[Style]: lineart\n[Lighting]: harsh directional sun",
+    "shot_id": 3,
+    "cinematic_description": "Mid-action freeze: Мэтт fires an AKSU hip-firing at a charging dog, while Команданте leaps over the falling carcass. Sparks and dust fly.",
+    "reusable_prompt": "[Composition]: Medium action shot, dynamic pose, implied muzzle flash.\n[Subject]: Мэтт, Команданте\n[Enemies]: mutant-dog\n[Style]: lineart\n[Lighting]: dramatic contrast",
     "main_characters": [
-      "Мэтт"
+      "Мэтт",
+      "Команданте"
     ],
-    "location": "Alleyway chase route"
+    "location": "street near wooden fence"
   },
   {
-    "shot_id": "shot_04",
-    "cinematic_description": "Low angle side profile. Команданте plants hands on a tall wooden fence to boost Мэтт over it, while the pack smashes through the wood behind them.",
-    "reusable_prompt": "[Composition]: Low angle side framing, dynamic leap pose, massive splintering wooden fence in foreground blocking pursuing pack.\n[Subject]: Команданте, Мэтт\n[Enemies]: mutt-dog-pack\n[Style]: lineart\n[Lighting]: natural overcast",
-    "main_characters": [
-      "Команданте",
-      "Мэтт"
-    ],
-    "location": "Rural fence barrier"
-  },
-  {
-    "shot_id": "shot_05",
-    "cinematic_description": "Ground level close-up. Мэтт sprints toward a garage, suddenly tripped by a leaping cat. His rifle slides away and an ammo magazine flies from his hand.",
-    "reusable_prompt": "[Composition]: Ground level close framing, chaotic motion blur, character falling backward with debris flying, object trajectory lines emphasized.\n[Subject]: Мэтт\n[Enemies]: mutt-cat-leaper\n[Style]: lineart\n[Lighting]: natural overcast",
-    "main_characters": [
-      "Мэтт"
-    ],
-    "location": "Garage entrance approach"
-  },
-  {
-    "shot_id": "shot_06",
-    "cinematic_description": "Interior medium shot through doorway. Команданте inside a dim bunker corridor, bracing against a heavy steel door as three massive dogs batter it from outside.",
-    "reusable_prompt": "[Composition]: Interior medium framing through doorway, heavy tension pose, character bracing against thick metal door while monstrous shapes press against it from outside.\n[Subject]: Команданте\n[Enemies]: mutt-dog-pack\n[Style]: lineart\n[Lighting]: dim artificial emergency",
+    "shot_id": 4,
+    "cinematic_description": "Close-up through the garage door slats. Three mutant dogs sniff and pace outside, silhouetted against bright daylight, while Команданте hides behind a metal trash bin.",
+    "reusable_prompt": "[Composition]: Over-the-shoulder POV from cover, shallow depth of field, barred frame.\n[Subject]: Команданте\n[Enemies]: mutant-dog\n[Style]: lineart\n[Lighting]: high contrast shadows",
     "main_characters": [
       "Команданте"
     ],
-    "location": "Bunker entry corridor"
+    "location": "garage entrance"
   },
   {
-    "shot_id": "shot_07",
-    "cinematic_description": "Wide interior shot. Команданте and Тор stand in a sunlit workshop room as a ladder descends from the ceiling. Behind a heavy curtain, Лара peeks out.",
-    "reusable_prompt": "[Composition]: Wide interior framing, characters looking toward right side of frame, hanging curtain partially drawn back to reveal small figure standing in shadows.\n[Subject]: Команданте, Тор, Лара\n[Enemies]: none\n[Style]: lineart\n[Lighting]: warm natural window light",
+    "shot_id": 5,
+    "cinematic_description": "Interior bunker corridor. Команданте drops to one knee, firing his AKSU at three charging mutant dogs in a tight concrete hallway filled with flying debris.",
+    "reusable_prompt": "[Composition]: Low angle wide shot, confined space, dynamic motion blur.\n[Subject]: Команданте\n[Enemies]: mutant-dog\n[Style]: lineart\n[Lighting]: fluorescent flicker",
     "main_characters": [
-      "Команданте",
+      "Команданте"
+    ],
+    "location": "bunker corridor"
+  },
+  {
+    "shot_id": 6,
+    "cinematic_description": "Medium shot in the upstairs room. Тор and Мэтт stand near supplies. Behind a drawn curtain, Лара peeks out with wide eyes, bathed in dim light.",
+    "reusable_prompt": "[Composition]: Medium static shot, depth layers, draped fabric foreground.\n[Subject]: Тор, Мэтт, Лара\n[Enemies]: \n[Style]: lineart\n[Lighting]: moody interior",
+    "main_characters": [
       "Тор",
+      "Мэтт",
       "Лара"
     ],
-    "location": "Abandoned workshop interior"
+    "location": "safehouse upper room"
   }
 ]
