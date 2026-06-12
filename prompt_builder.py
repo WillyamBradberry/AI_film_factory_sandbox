@@ -87,8 +87,8 @@ class PromptBuilder:
         parts = []
 
         # 1. Извлекаем cinematic description (основное действие)
-        cinematic = shot_data.get("cinematic_description", "")
-        if cinematic:
+        cinematic = shot_data.get("cinematic_description", "") or shot_data.get("description", "")
+        if cinematic and cinematic.strip() not in ["...", "...", ""]:
             parts.append(cinematic)
 
         # 2. Парсим reusable_prompt для извлечения секций
@@ -119,6 +119,19 @@ class PromptBuilder:
         enemies = shot_data.get("enemies", [])
         if not enemies and "enemies" in parsed_sections:
             enemies = self._extract_names_from_section(parsed_sections["enemies"])
+        
+        # Также ищем упоминания монстров в описании кадра
+        description_text = (shot_data.get("cinematic_description", "") + " " + 
+                           shot_data.get("description", "") + " " +
+                           parsed_sections.get("composition", ""))
+        monster_keywords = ["hell", "mutant", "monster", "dog", "cat", "creature", "beast", "hound"]
+        if not enemies and description_text:
+            # Проверяем, есть ли в описании известные монстры из registry
+            for monster_key in self.character_registry.list_monsters():
+                monster_normalized = monster_key.lower()
+                if monster_normalized in description_text.lower():
+                    enemies.append(monster_key)
+                    break  # Добавляем только первого найденного
 
         monster_descriptions = []
         for monster_name in enemies:
@@ -130,6 +143,27 @@ class PromptBuilder:
 
         if monster_descriptions:
             parts.append(". ".join(monster_descriptions))
+        elif description_text:
+            # Если враги не указаны явно, но в описании есть ключевые слова — добавляем общее описание
+            if any(kw in description_text.lower() for kw in monster_keywords):
+                # Ищем в описании названия монстров ("hell-dog", "hellcat", etc.)
+                monster_patterns = ["hell.?dog", "hell.?cat", "hellhound", "mutant", "hellspawn"]
+                found_monsters = []
+                for pattern in monster_patterns:
+                    if re.search(pattern, description_text, re.IGNORECASE):
+                        # Ищем в реестре по ключу, содержащему этот паттерн
+                        for mkey in self.character_registry.list_monsters():
+                            if re.search(pattern, mkey, re.IGNORECASE):
+                                desc = self.character_registry.get_monster_description(mkey)
+                                if desc and desc not in found_monsters:
+                                    found_monsters.append(desc)
+                if found_monsters:
+                    parts.append(". ".join(found_monsters))
+                else:
+                    # Fallback: добавляем дефолтное описание мутантов
+                    default_monster = self.character_registry.get_monster_description("all monsters average descriptions")
+                    if default_monster:
+                        parts.append(default_monster)
 
         # 5. Стиль не добавляется — он передаётся отдельно через style_block
         #    из stylesheet.md в server.py -> comfy.generate_image()
@@ -244,7 +278,7 @@ class PromptBuilder:
         self, shot_data: dict, parsed_sections: dict
     ) -> str:
         """Определяет тип сцены по данным кадра."""
-        cinematic = shot_data.get("cinematic_description", "").lower()
+        cinematic = (shot_data.get("cinematic_description", "") or shot_data.get("description", "")).lower()
         composition = parsed_sections.get("composition", "").lower()
         text = f"{cinematic} {composition}"
 
