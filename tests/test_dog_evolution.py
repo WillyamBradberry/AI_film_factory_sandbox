@@ -1,5 +1,14 @@
 import os
+import sys
 import json
+
+# Prefer `APP_DIR` from `conftest.py`. If not present (direct run), compute it.
+if 'APP_DIR' not in globals():
+    APP_DIR = os.path.dirname(
+        os.path.dirname(os.path.abspath(__file__))
+    )
+    sys.path.insert(0, APP_DIR)
+
 from reference_manager import ReferenceManager
 from comfy_client import ComfyUIClient
 from lm_studio_client import LMStudioClient

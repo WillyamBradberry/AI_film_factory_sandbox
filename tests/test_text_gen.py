@@ -17,8 +17,12 @@ import argparse
 import time
 import re
 
-APP_DIR = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, APP_DIR)
+# Use `APP_DIR` from conftest when running under pytest; otherwise compute it.
+if 'APP_DIR' not in globals():
+    APP_DIR = os.path.dirname(
+        os.path.dirname(os.path.abspath(__file__))
+    )
+    sys.path.insert(0, APP_DIR)
 
 from director_agent import DirectorAgent
 from lm_studio_client import LMStudioClient

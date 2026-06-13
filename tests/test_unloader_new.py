@@ -1,5 +1,14 @@
 """Тест нового ModelUnloader (использует lms CLI вместо HTTP POST)."""
 
+import sys
+
+# Prefer `APP_DIR` from `conftest.py`. If not present (direct run), compute it.
+if 'APP_DIR' not in globals():
+    APP_DIR = os.path.dirname(
+        os.path.dirname(os.path.abspath(__file__))
+    )
+    sys.path.insert(0, APP_DIR)
+
 from lm_studio_client import LMStudioClient
 from model_unloader import ModelUnloader
 import time

@@ -1,3 +1,4 @@
+from fileinput import filename
 import os
 import json
 import re
@@ -411,13 +412,14 @@ def run_pipeline(draft_filename=None):
             for ref_path in ref_images:
                 # Преобразуем абсолютный путь в относительный для Obsidian
                 rel_path = os.path.relpath(ref_path, BASE_DIR)
-                ref_yaml_lines.append(f'\n  - "{rel_path}"')
+                ref_yaml_lines.append(f'\n  - "[[{filename}]]"')
             yaml_references = "".join(ref_yaml_lines)
 
         md_filename = f"shot_{sid}.md"
         img_filename = f"shot_{sid}_lineart.jpg"
         md_path_full = os.path.join(shots_dir, md_filename)
-        img_path_full = os.path.join(shots_dir, img_filename)
+        img_path_full = img_filename
+        # img_path_full = os.path.join(shots_dir, img_filename)
 
         # Определяем суффикс _tryN, если файлы уже существуют
         try_suffix = _next_try_suffix(md_path_full, img_path_full)

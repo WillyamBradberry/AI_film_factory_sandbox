@@ -1,61 +1,81 @@
 [
   {
     "shot_id": 1,
-    "cinematic_description": "Commandante and Matt sprint around the corner of a ruined three-story building, suddenly facing a pack of approaching mutant dogs. Dust kicks up behind them.",
-    "reusable_prompt": "[Composition]: Wide tracking shot, low angle, running figures dodging debris, ruined facade background.\n[Subject]: Команданте, Мэтт\n[Enemies]: mutant-dog\n[Style]: lineart\n[Lighting]: harsh daylight",
+    "cinematic_description": "Wide establishing shot of Komandante and Kreker walking past a ruined three-story building, spotting a pack of fighting mutants in the distance ahead.",
+    "reusable_prompt": "[Composition]: Wide establishing framing, characters walking forward past rubble-strewn ruins toward distant snarling pack.\n\n[Subject]: Komandante, Kreker\n\n[Enemies]: Hell-Dog-Angry-Brothers\n\n[Style]: lineart sketch\n\n[Lighting]: overcast natural",
     "main_characters": [
-      "Команданте",
-      "Мэтт"
+      "Komandante",
+      "Kreker"
     ],
-    "location": "ruined apartment building exterior"
+    "location": "Ruined urban street approaching shelter"
+  },
+  {
+    "shot_id": 1,
+    "cinematic_description": "Wide establishing shot of Komandante and Kreker walking past a ruined three-story building, spotting a pack of fighting mutants in the distance ahead.",
+    "reusable_prompt": "[Composition]: Wide establishing framing, characters walking forward past rubble-strewn ruins toward distant snarling pack.\n\n[Subject]: Komandante, Kreker\n\n[Enemies]: Hell-Dog-Angry-Brothers\n\n[Style]: lineart sketch\n\n[Lighting]: overcast natural",
+    "main_characters": [
+      "Komandante",
+      "Kreker"
+    ],
+    "location": "Ruined urban street approaching shelter"
   },
   {
     "shot_id": 2,
-    "cinematic_description": "High overhead view showing the duo running in a wide arc, while two dogs sprint toward them from the opposite side, closing the trap.",
-    "reusable_prompt": "[Composition]: Top-down aerial view, dynamic diagonal composition, scattered debris.\n[Subject]: Команданте, Мэтт\n[Enemies]: mutant-dog\n[Style]: lineart\n[Lighting]: overcast daylight",
+    "cinematic_description": "High-angle overhead shot. Komandante and Kreker sprint around the corner of the building, pursued by a stretched-out pack of hell-dogs and cats. Two more dogs approach from another side.",
+    "reusable_prompt": "[Composition]: High angle overhead framing, dynamic chase running along curved alleyway with pursuing pack and flanking approaches.\n\n[Subject]: Komandante, Kreker\n\n[Enemies]: Hell-Dog-Angry-Brothers, HELLCAT-text-description\n\n[Style]: stark lineart sketch\n\n[Lighting]: harsh daylight",
     "main_characters": [
-      "Команданте",
-      "Мэтт"
+      "Komandante",
+      "Kreker"
     ],
-    "location": "street intersection near ruins"
+    "location": "Alleyway alongside ruined building"
   },
   {
     "shot_id": 3,
-    "cinematic_description": "Mid-action freeze: Мэтт fires an AKSU hip-firing at a charging dog, while Команданте leaps over the falling carcass. Sparks and dust fly.",
-    "reusable_prompt": "[Composition]: Medium action shot, dynamic pose, implied muzzle flash.\n[Subject]: Мэтт, Команданте\n[Enemies]: mutant-dog\n[Style]: lineart\n[Lighting]: dramatic contrast",
+    "cinematic_description": "Medium dynamic shot at a dead end. Kreker fires his rifle to the right, tearing off a hellhound's jaw. Komandante fires left at another approaching mutant while running.",
+    "reusable_prompt": "[Composition]: Medium action framing, characters cornered at building end firing wildly at charging monsters.\n\n[Subject]: Komandante, Kreker\n\n[Enemies]: Hell-Dog-Angry-Brothers\n\n[Style]: high contrast lineart sketch\n\n[Lighting]: dramatic directional",
     "main_characters": [
-      "Мэтт",
-      "Команданте"
+      "Komandante",
+      "Kreker"
     ],
-    "location": "street near wooden fence"
+    "location": "Dead-end alleyway"
   },
   {
     "shot_id": 4,
-    "cinematic_description": "Close-up through the garage door slats. Three mutant dogs sniff and pace outside, silhouetted against bright daylight, while Команданте hides behind a metal trash bin.",
-    "reusable_prompt": "[Composition]: Over-the-shoulder POV from cover, shallow depth of field, barred frame.\n[Subject]: Команданте\n[Enemies]: mutant-dog\n[Style]: lineart\n[Lighting]: high contrast shadows",
+    "cinematic_description": "Tracking shot. Komandante helps Kreker vault over a tall wooden fence while running. Behind them, hell-dogs crash through the wood barrier.",
+    "reusable_prompt": "[Composition]: Low angle tracking framing, one character boosting another over high wooden barrier while pursuing monsters break through planks behind.\n\n[Subject]: Komandante, Kreker\n\n[Enemies]: Hell-Dog-Angry-Brothers\n\n[Style]: kinetic lineart sketch\n\n[Lighting]: bright outdoor",
     "main_characters": [
-      "Команданте"
+      "Komandante",
+      "Kreker"
     ],
-    "location": "garage entrance"
+    "location": "Residential wooden fence barrier"
   },
   {
     "shot_id": 5,
-    "cinematic_description": "Interior bunker corridor. Команданте drops to one knee, firing his AKSU at three charging mutant dogs in a tight concrete hallway filled with flying debris.",
-    "reusable_prompt": "[Composition]: Low angle wide shot, confined space, dynamic motion blur.\n[Subject]: Команданте\n[Enemies]: mutant-dog\n[Style]: lineart\n[Lighting]: fluorescent flicker",
+    "cinematic_description": "Wide shot at a crossroads. Komandante leans against an overturned steel dumpster firing at distant mutants. Kreker struggles to reload his bolt-action rifle while sprinting.",
+    "reusable_prompt": "[Composition]: Wide dynamic framing, character taking cover behind overturned metal container firing down range while companion reloads long gun running forward.\n\n[Subject]: Komandante, Kreker\n\n[Enemies]: Hell-Dog-Angry-Brothers\n\n[Style]: gritty lineart sketch\n\n[Lighting]: flat daylight",
     "main_characters": [
-      "Команданте"
+      "Komandante",
+      "Kreker"
     ],
-    "location": "bunker corridor"
+    "location": "Urban crossroads"
   },
   {
     "shot_id": 6,
-    "cinematic_description": "Medium shot in the upstairs room. Тор and Мэтт stand near supplies. Behind a drawn curtain, Лара peeks out with wide eyes, bathed in dim light.",
-    "reusable_prompt": "[Composition]: Medium static shot, depth layers, draped fabric foreground.\n[Subject]: Тор, Мэтт, Лара\n[Enemies]: \n[Style]: lineart\n[Lighting]: moody interior",
+    "cinematic_description": "Mid shot of chaotic action. A hellcat leaps over Kreker, knocking him down with a powerful paw strike. The magazine flies away. Komandante aims at the mid-air cat.",
+    "reusable_prompt": "[Composition]: Mid action framing, leaping feline monster striking down running character with flying ammunition parts while companion aims rifle at airborne threat.\n\n[Subject]: Komandante, Kreker\n\n[Enemies]: HELLCAT-text-description\n\n[Style]: intense lineart sketch\n\n[Lighting]: high contrast",
     "main_characters": [
-      "Тор",
-      "Мэтт",
-      "Лара"
+      "Komandante",
+      "Kreker"
     ],
-    "location": "safehouse upper room"
+    "location": "Crossroads pavement"
+  },
+  {
+    "shot_id": 7,
+    "cinematic_description": "Low angle action shot. Kreker scrambles to his feet and sprints toward the double gates of an old two-story auto workshop building.",
+    "reusable_prompt": "[Composition]: Low angle tracking framing, character recovering from fall sprinting toward large industrial double doors with distant pursuing monsters visible behind.\n\n[Subject]: Kreker\n\n[Enemies]: Hell-Dog-Angry-Brothers\n\n[Style]: cinematic lineart sketch\n\n[Lighting]: overcast natural",
+    "main_characters": [
+      "Kreker"
+    ],
+    "location": "Old auto workshop entrance"
   }
 ]
