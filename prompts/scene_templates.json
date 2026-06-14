@@ -1,0 +1,87 @@
+{
+  "templates": {
+    "default": {
+      "name": "Default Scene",
+      "description": "Базовый шаблон для обычных сцен",
+      "composition_hints": [
+        "medium shot",
+        "eye level camera",
+        "balanced framing"
+      ],
+      "lighting_hints": [
+        "natural lighting",
+        "soft shadows"
+      ]
+    },
+    "action": {
+      "name": "Action Scene",
+      "description": "Динамичная сцена с действием",
+      "composition_hints": [
+        "dynamic angle",
+        "motion blur",
+        "dramatic framing",
+        "low angle shot"
+      ],
+      "lighting_hints": [
+        "harsh contrast",
+        "dramatic shadows",
+        "rim lighting"
+      ]
+    },
+    "dialogue": {
+      "name": "Dialogue Scene",
+      "description": "Сцена с диалогом",
+      "composition_hints": [
+        "close-up",
+        "over the shoulder",
+        "face to face framing"
+      ],
+      "lighting_hints": [
+        "soft lighting",
+        "even illumination"
+      ]
+    },
+    "establishing": {
+      "name": "Establishing Shot",
+      "description": "Общая панорама локации",
+      "composition_hints": [
+        "wide shot",
+        "panoramic view",
+        "high angle",
+        "environmental context"
+      ],
+      "lighting_hints": [
+        "atmospheric lighting",
+        "ambient glow"
+      ]
+    },
+    "tension": {
+      "name": "Tension Scene",
+      "description": "Напряжённая сцена",
+      "composition_hints": [
+        "dutch angle",
+        "tight framing",
+        "close-up on details"
+      ],
+      "lighting_hints": [
+        "high contrast",
+        "deep shadows",
+        "chiaroscuro"
+      ]
+    },
+    "horror": {
+      "name": "Horror Scene",
+      "description": "Сцена ужаса с монстрами",
+      "composition_hints": [
+        "extreme angle",
+        "distorted perspective",
+        "claustrophobic framing"
+      ],
+      "lighting_hints": [
+        "minimal lighting",
+        "harsh backlight",
+        "silhouette shadows"
+      ]
+    }
+  }
+}

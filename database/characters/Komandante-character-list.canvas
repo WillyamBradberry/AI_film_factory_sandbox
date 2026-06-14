@@ -1,0 +1,9 @@
+{
+	"nodes":[
+		{"id":"324d82198dcd746e","type":"file","file":"characters/character_sheet/Comandante/Komandante - emotions headshots.jpg","x":-240,"y":0,"width":400,"height":400},
+		{"id":"74751b120ff16d40","type":"file","file":"characters/character_sheet/Comandante/Komandante emotions list - headshots.jpg","x":-240,"y":-440,"width":400,"height":400},
+		{"id":"225396a86ef86a4d","type":"file","file":"AI_Film_Factory_Sandbox/02_Database/Characters/attachments/Komandante - real photo.png","x":-720,"y":-440,"width":440,"height":440},
+		{"id":"b01f3cd5e1397509","type":"file","file":"AI_Film_Factory_Sandbox/02_Database/Characters/descriptions/KOMANDANTE-text-description-ep1.md","x":200,"y":-636,"width":800,"height":1356}
+	],
+	"edges":[]
+}

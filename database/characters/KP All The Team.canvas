@@ -1,0 +1,7 @@
+{
+	"nodes":[
+		{"id":"b80f41afbf8fda6e","type":"file","file":"storyboard/all-in-one.png","x":-800,"y":-1120,"width":560,"height":396},
+		{"id":"a8650578d953bd3f","type":"file","file":"AI_Film_Factory_Sandbox/02_Database/Characters/descriptions/KP_all_the_characters.md","x":-800,"y":-660,"width":740,"height":1500}
+	],
+	"edges":[]
+}

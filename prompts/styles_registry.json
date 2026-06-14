@@ -1,0 +1,19 @@
+{
+  "styles": {
+    "lineart": {
+      "name": "Lineart Comic Book",
+      "tokens": "graphic novel illustration, black and white comic book lineart style, clean ink contours, stark high contrast sketch, deep shadows, professional ink hatching, no colors",
+      "negative_tokens": "color, multicolored, 3d render, photo, photorealistic, shading, gradient, blurry"
+    },
+    "sketch": {
+      "name": "Gritty Concept Sketch",
+      "tokens": "rough charcoal concept sketch, hand-drawn textures, visible pencil strokes, dark expressive lines, atmospheric cross-hatching, structural anatomy study",
+      "negative_tokens": "clean lines, vector art, smooth gradients, digital painting, color"
+    },
+    "photorealism": {
+      "name": "Cinematic Photorealism",
+      "tokens": "vfx movie still, hyper-realistic skin textures, 35mm photograph, cinematic lighting, dramatic depth of field, captured on Arri Alexa, masterfully graded, authentic film grain",
+      "negative_tokens": "anime, drawing, illustration, digital art, sketch, lineart, 3d render, plastic skin"
+    }
+  }
+}

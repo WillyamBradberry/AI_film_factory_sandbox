@@ -1,0 +1,11 @@
+{
+	"nodes":[
+		{"id":"7f871e6140890ef4","type":"file","file":"AI_Film_Factory_Sandbox/02_Database/Characters/attachments/Hell-dog-wet-bastard.jpg","x":-180,"y":-620,"width":400,"height":400},
+		{"id":"227c7661504b9532","type":"file","file":"AI_Film_Factory_Sandbox/02_Database/Characters/descriptions/Hell-dog-white-death.md","x":740,"y":-160,"width":820,"height":1840},
+		{"id":"d48d0357c1ac7e2b","type":"file","file":"AI_Film_Factory_Sandbox/02_Database/Characters/descriptions/Hell-Dog-Angry-Brothers.md","x":-110,"y":-160,"width":790,"height":1840},
+		{"id":"96fc47d26cbbfa11","type":"file","file":"AI_Film_Factory_Sandbox/02_Database/Characters/descriptions/Hell-Dog-Hairy-Moron.md","x":1600,"y":-160,"width":840,"height":2320},
+		{"id":"5af58512faa7d85f","type":"file","file":"AI_Film_Factory_Sandbox/02_Database/Characters/descriptions/Hell-Dog-Black-Fighter.md","x":2480,"y":-160,"width":840,"height":1840},
+		{"id":"4aeab121640a5443","type":"file","file":"AI_Film_Factory_Sandbox/02_Database/Characters/attachments/Hell-dog-white-lord.jpg","x":-720,"y":-620,"width":400,"height":300}
+	],
+	"edges":[]
+}

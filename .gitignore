@@ -1,0 +1,25 @@
+# Output: generated shots
+shots/
+storyboards/*.canvas
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+
+# Backup files
+*.bak
+
+# Local config (paths differ per user)
+config/config.json
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Git
+*~
+
+# Large binaries - but keep them in database/ (character sheets, references)
+# Run: git lfs track "*.png" "*.jpg" "*.jpeg" "*.webp" if needed

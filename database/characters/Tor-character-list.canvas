@@ -1,0 +1,15 @@
+{
+	"nodes":[
+		{"id":"74b16e6e626e6e89","type":"group","x":-160,"y":-320,"width":1000,"height":1440,"color":"4","label":"TorCaracter Sheet - Photo Real"},
+		{"id":"834adb42d4e7a85b","type":"group","x":880,"y":-320,"width":700,"height":1440,"color":"2","label":"COMIC STYLE CONCEPTART"},
+		{"id":"6c9c1ff6eef4d14c","type":"file","file":"characters/character_sheet/Tor/Tor-left-headshot-illustration.png","x":940,"y":-196,"width":274,"height":400},
+		{"id":"c1b676a83e957b06","type":"file","file":"characters/character_sheet/Tor/Tor-front-headshot-illustration.png","x":1214,"y":-196,"width":274,"height":400},
+		{"id":"2320de15e6e50471","type":"file","file":"characters/character_sheet/Tor/TOR-char-sheet-shot2.png","x":-120,"y":337,"width":411,"height":679},
+		{"id":"b9313eaf85eb2a9d","type":"file","file":"characters/character_sheet/Tor/Tor-character-sheet-shot1.jpg","x":-119,"y":-243,"width":886,"height":495},
+		{"id":"2d90706fee993582","type":"file","file":"characters/character_sheet/Tor/Tor-full-outfit-sheet.png","x":357,"y":337,"width":411,"height":678},
+		{"id":"66393a6b7c3daae0","type":"file","file":"characters/character_sheet/Tor/Tor-3-4-headshot-illustration.png","x":940,"y":252,"width":274,"height":400},
+		{"id":"2bcd7cf9a46992c9","type":"file","file":"characters/character_sheet/Tor/TOR-main-concept-illustration.png","x":1221,"y":252,"width":267,"height":400},
+		{"id":"582284fb998c211d","type":"file","file":"characters/character_sheet/Tor/Tor-mixed-style-lineart.jpeg","x":935,"y":700,"width":573,"height":280,"color":"1"}
+	],
+	"edges":[]
+}
