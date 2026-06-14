@@ -4,6 +4,7 @@ import re
 from ai_provider import LLMProvider
 from model_unloader import ModelUnloader
 from prompt_rules import PromptRulesRegistry
+from load_prompt import load_prompt, load_prompt_with_rules
 
 
 def _next_shot_id(last_id):
@@ -35,10 +36,19 @@ class DirectorAgent:
         self.config = config
         self.llm = LLMProvider(config)
         self.base_dir = base_dir or os.path.dirname(os.path.abspath(__file__))
+        self.project_root = self._find_project_root()
         self.prompt_rules = PromptRulesRegistry(config, self.base_dir)
         self.rule_set = self.prompt_rules.get_rule_set()
         self._base_instruction = self._build_base_instruction()
         self.system_instruction = self.build_system_instruction_for(None)
+
+    def _find_project_root(self) -> str:
+        """Find AI_Film_Factory_Sandbox root directory."""
+        # base_dir is app/, so parent is the sandbox root
+        parent = os.path.dirname(self.base_dir)
+        if os.path.isdir(os.path.join(parent, "app")):
+            return parent
+        return self.base_dir
 
     def _get_translit_variants(self, latin_name: str) -> list[str]:
         """Возвращает варианты транслитерации для латинского имени.
@@ -184,13 +194,31 @@ class DirectorAgent:
     def _build_base_instruction(self) -> str:
         """Строит статическую часть system instruction: правила форматирования,
         без описаний персонажей/монстров и без STRICT FORMAT блока.
+
+        Загружает инструкции из внешних Markdown-файлов (skills/),
+        с fallback на встроенные строки.
         """
-        base_instruction = ""
-        if self.rule_set:
+        # Try loading from external skills file first
+        system_prompt = load_prompt("skills/director/system_prompt.md", self.project_root)
+        no_reasoning = load_prompt("skills/shared/no_reasoning.md", self.project_root)
+        output_rules = load_prompt("skills/shared/output_rules.md", self.project_root)
+
+        if system_prompt:
+            # Use external prompts
+            base_parts = []
+            if no_reasoning:
+                base_parts.append(no_reasoning)
+            base_parts.append(system_prompt)
+            if output_rules:
+                base_parts.append(output_rules)
+            base_instruction = "\n\n".join(base_parts)
+        elif self.rule_set:
+            # Fallback: use PromptRulesRegistry
             base_instruction = self.rule_set.build_storyboard_system_instruction(
                 target_style=self.config.get("target_style", "lineart")
             )
         else:
+            # Ultimate fallback: hardcoded
             base_instruction = (
                 "You are an expert AI Film Director and Storyboard Artist. Your job is to adapt a raw story/idea "
                 "into a highly cinematic, beat-by-beat shot list for a comic/graphic novel or film storyboard.\n\n"
@@ -199,25 +227,30 @@ class DirectorAgent:
                 "2. Cinematic Description (action, framing, camera angle, lighting, emotions).\n"
                 "3. Reusable prompt for generation. It must be in English, descriptive, "
                 "and focus on anatomical correctness, specific gear, and character consistency.\n"
-            "4. characters — list of character names involved in the shot.\n"
-            "5. location — name of the location.\n\n"
-            "CRITICAL: You must output ONLY a valid JSON array of objects. No prose, no conversation. "
-            "Your output must start with [ and end with ]"
+                "4. characters — list of character names involved in the shot.\n"
+                "5. location — name of the location.\n\n"
+                "CRITICAL: You must output ONLY a valid JSON array of objects. No prose, no conversation. "
+                "Your output must start with [ and end with ]"
             )
 
-        # Добавляем явный запрет на рассуждения в начало инструкции
-        no_reasoning_prefix = (
-            "IMPORTANT: Do NOT think out loud. Do NOT explain your reasoning process. "
-            "Do NOT write any preambles like 'Here's a thinking process' or 'Let me analyze'. "
-            "Do NOT include any text before the JSON array. "
-            "Start your response IMMEDIATELY with a JSON array: [{...}]. "
-            "Any text before the JSON array will be discarded.\n\n"
-        )
+        # Добавляем явный запрет на рассуждения в начало инструкции (если не загружен из файла)
+        if not no_reasoning:
+            no_reasoning_prefix = (
+                "IMPORTANT: Do NOT think out loud. Do NOT explain your reasoning process. "
+                "Do NOT write any preambles like 'Here's a thinking process' or 'Let me analyze'. "
+                "Do NOT include any text before the JSON array. "
+                "Start your response IMMEDIATELY with a JSON array: [{...}]. "
+                "Any text before the JSON array will be discarded.\n\n"
+            )
+            base_instruction = no_reasoning_prefix + base_instruction
 
-        return no_reasoning_prefix + base_instruction
+        return base_instruction
 
     def _build_prompt_format_block(self) -> str:
         """Возвращает STRICT FORMAT блок для reusable_prompt.
+
+        Загружает из внешнего файла skills/director/prompt_format.md,
+        с fallback на встроенный текст.
 
         КЛЮЧЕВОЕ ИЗМЕНЕНИЕ: модель должна указывать только ИМЕНА персонажей
         в секции [Subject], а не полные описания. Полные описания будут
@@ -226,6 +259,11 @@ class DirectorAgent:
 
         Это критически важно для экономии токенов и устранения дублирования.
         """
+        prompt_format = load_prompt("skills/director/prompt_format.md", self.project_root)
+        if prompt_format:
+            return "\n\n" + prompt_format
+
+        # Fallback: hardcoded format
         return """
 
 ### STRICT FORMAT for reusable_prompt

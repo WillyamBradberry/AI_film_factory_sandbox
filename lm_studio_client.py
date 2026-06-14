@@ -4,6 +4,7 @@ import subprocess
 import time
 import os
 
+print("\033[36m    [!] lm_studio_client init...\033[0m")
 
 class LMStudioClient:
     """Централизованный клиент для LM Studio API.

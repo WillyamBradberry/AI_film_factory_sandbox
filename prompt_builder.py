@@ -19,6 +19,7 @@ from character_registry import CharacterRegistry
 # Стили загружаются ТОЛЬКО из stylesheet.md через style_loader в server.py.
 # styles_registry.json больше не используется.
 
+print("\033[36m    [!] prompt_builder init...\033[0m")
 
 class SceneTemplateRegistry:
     """Реестр шаблонов сцен из scene_templates.json."""

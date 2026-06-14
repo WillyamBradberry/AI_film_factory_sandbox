@@ -1,6 +1,7 @@
 import os
 import re
 
+print("\033[36m    [!] style_loader init...\033[0m")
 
 def load_style_from_template(style_name: str, template_path: str = None) -> str | None:
     """Загружает блок визуального стиля из stylesheet.md по имени стиля.
