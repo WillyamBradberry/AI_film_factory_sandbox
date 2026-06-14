@@ -1,11 +1,45 @@
 - Структура текущего APP зафиксирована в PROJECT_MATRIX.md
 
-New files:
+## ✅ Выполнено (рефакторинг 06.2026)
+
+### Фаза 0 — Git
+- [x] `git init` в `AI_Film_Factory_Sandbox/`
+- [x] `.gitignore` создан
+- [x] Первый коммит: код, правила, шаблоны, база персонажей
+
+### Фаза 1 — Externalize system prompts
+- [x] Удалены хардкодные fallback'и из `director_agent.py`
+- [x] Созданы `json_format.md`, `storyboard_rules.md`
+- [x] Удалена зависимость от `PromptRulesRegistry`
+
+### Фаза 2 — Разделение пайплайна на этапы
+- [x] `pipeline/stages/` — 4 модульных этапа
+- [x] `pipeline/server_utils.py` — общие утилиты
+- [x] `server.py` рефакторен в оркестратор
+
+### Фаза 3 — ComfyUI workflow + референсы
+- [x] `load_workflow_from_file()` — загрузка UI/API workflow
+- [x] `inject_prompt()`, `inject_model()`, `inject_seed()`, `inject_references()`
+
+### Фаза 4 — Тесты
+- [x] `test_workflow_loader.py` — 9 тестов
+- [x] `test_stage_analysis.py` — 8 тестов
+- [x] Все 17 тестов проходят
+
+### Фаза 5 — Документация
+- [x] `docs/guides/usage_guide.md` — QA формат
+- [x] `docs/specs/refactoring_spec.md` — архитектурная спецификация
+- [x] `PROJECT_MATRIX.md` обновлён
+
+---
+
+## Оставшиеся задачи
+
+### Новые файлы
 - System skills: AI_Film_Factory_Sandbox/06_skills/Flux-2-Klein-SKILL-Gemini.md
 - main Flux2 guide: AI_Film_Factory_Sandbox/06_skills/Flux-2-Klein-SKILL-GPT.md
 
-
-Задачи по рефакторингу:
+### Задачи по рефакторингу:
 ## Вынести системные инструкции агентов в Markdown
 
 ### Цель

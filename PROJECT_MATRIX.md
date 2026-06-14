@@ -23,11 +23,17 @@ AI_Film_Factory_Sandbox/
 │   ├── models/          #   модельные скиллы (Gemini, GPT)
 │   └── shared/          #   общие правила
 ├── pipeline/            # ОСНОВНОЙ КОД
-│   ├── server.py              # Точка входа пайплайна
+│   ├── server.py              # Оркестратор пайплайна (4 этапа)
+│   ├── server_utils.py        # Общие утилиты
+│   ├── stages/                # Этапы пайплайна (новое)
+│   │   ├── stage_analysis.py  #   Этап 1: анализ сценария
+│   │   ├── stage_detail.py    #   Этап 2: детализация кадров
+│   │   ├── stage_prompt.py    #   Этап 3: сборка промптов
+│   │   └── stage_render.py    #   Этап 4: рендеринг ComfyUI
 │   ├── director_agent.py      # Режиссёрский агент
 │   ├── prompt_builder.py      # Сборщик промптов
 │   ├── ai_provider.py         # Абстракция LLM
-│   ├── comfy_client.py        # Клиент ComfyUI
+│   ├── comfy_client.py        # Клиент ComfyUI + workflow загрузка
 │   ├── lm_studio_client.py    # Клиент LM Studio
 │   ├── model_unloader.py      # Управление VRAM
 │   ├── canvas_layout.py       # Генератор Obsidian Canvas
@@ -47,10 +53,16 @@ AI_Film_Factory_Sandbox/
 
 ## Ключевые модули
 
-- `pipeline/server.py` — основной запуск пайплайна (`run_pipeline`)
+- `pipeline/server.py` — оркестратор пайплайна (`run_pipeline`), вызывает 4 этапа
+- `pipeline/stages/` — модульные этапы пайплайна
+- `pipeline/stage_analysis.py` — Этап 1: анализ сценария через DirectorAgent
+- `pipeline/stage_detail.py` — Этап 2: валидация кадров, сохранение анализа
+- `pipeline/stage_prompt.py` — Этап 3: сборка промптов через PromptBuilder
+- `pipeline/stage_render.py` — Этап 4: рендеринг изображений через ComfyUI
+- `pipeline/server_utils.py` — общие утилиты (extract_title, sanitize_filename, etc.)
 - `pipeline/director_agent.py` — анализ сценария и подготовка раскадровки
 - `pipeline/prompt_builder.py` — сборка финальных промптов
-- `pipeline/comfy_client.py` — генерация графики через ComfyUI + VRAM-менеджмент
+- `pipeline/comfy_client.py` — генерация графики + загрузка workflow + инъекция референсов
 - `pipeline/lm_studio_client.py` — работа с LLM через LM Studio API
 - `pipeline/model_unloader.py` — выгрузка моделей из VRAM
 - `pipeline/ai_provider.py` — абстракция для работы с LLM / Gemini / LM Studio
@@ -69,10 +81,11 @@ AI_Film_Factory_Sandbox/
 
 ## Контекст использования
 
-- Пайплайн запускается через `pipeline/server.py`
-- `ComfyUIClient` отвечает за генерацию графики и VRAM-менеджмент
+- Пайплайн: `pipeline/server.py` → вызывает 4 этапа из `pipeline/stages/`
+- Каждый этап независимо вызываемый для отладки
+- `ComfyUIClient` — генерация графики, загрузка workflow, инъекция промптов/референсов
 - `LMStudioClient` / `AIProvider` — доступ к LLM
-- Рефакторинг выполнен: старые каталоги `app/`, `01_Drafts`, `02_Database`, `03_Shots`, `04_Storyboards`, `05_Prompt_Rules`, `06_skills` заменены на новую структуру
+- Все системные промпты вынесены в `skills/` (внешние .md файлы)
 
 ---
 
