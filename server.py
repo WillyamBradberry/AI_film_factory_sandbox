@@ -1,18 +1,29 @@
+from fileinput import filename
 import os
 import json
+import re
 import requests
 from director_agent import DirectorAgent
 from canvas_layout import CanvasGenerator
+from comfy_client import ComfyUIClient
+from lm_studio_client import LMStudioClient
+from model_unloader import ModelUnloader
+from reference_manager import ReferenceManager
+from style_loader import load_style_from_template
+from prompt_builder import PromptBuilder
 
-# --- КОНФИГУРАЦИЯ ПУТЕЙ И МОДЕЛИ ---
+# --- КОНФИГУРАЦИЯ ПУТЕЙ И МОДЕЛЕЙ ---
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 DRAFTS_DIR = os.path.join(BASE_DIR, "01_Drafts")
-SHOTS_DIR = os.path.join(BASE_DIR, "03_Shots", "epizod_1")
 STORYBOARDS_DIR = os.path.join(BASE_DIR, "04_Storyboards")
 
-# Укажи точное имя (key/id) твоей модели в LM Studio
-TARGET_MODEL_KEY = "qwen3.6-35b-a3b"
+TARGET_GRAPHICS_MODEL = "flux-2-klein-9b-fp8.safetensors"
+DEFAULT_TARGET_STYLE = "Terminator 1"
+
+# Порог для автоматического chunked анализа (символов)
+CHUNKED_THRESHOLD = 3600
+
 
 def load_config():
     config_path = os.path.join(APP_DIR, "config.json")
@@ -23,147 +34,197 @@ def load_config():
         print(f"[-] Ошибка загрузки config.json: {e}")
         return {}
 
-# --- Вспомогательные функции для работы с API LM Studio ---
 
-def normalize_api_url(base_url: str) -> str:
-    base_url = base_url.rstrip("/")
-    if "/chat/completions" in base_url:
-        base_url = base_url.replace("/chat/completions", "")
-    if "/v1" in base_url and "/api/v1" not in base_url:
-        return base_url.replace("/v1", "/api/v1")
-    if not base_url.endswith("/api/v1"):
-        return f"{base_url}/api/v1"
-    return base_url
+def inject_entity_prompts(text: str, ref_manager: ReferenceManager) -> str:
+    """Ищет [[entity_key]] в тексте и заменяет на оптимизированный промпт из карточки."""
+    def _replace_match(match):
+        entity_key = match.group(1).strip().lower()
+        prompt = ref_manager.get_prompt_from_card(entity_key)
+        if prompt:
+            return prompt
+        return match.group(0)
 
-def request_unload(unload_url: str, instance_id: str, headers: dict):
-    payloads = [
-        {"instance_id": instance_id},
-        {"id": instance_id},
+    return re.sub(r"\[\[([\w\-]+)\]\]", _replace_match, text)
+
+
+def extract_title_from_draft(draft_content: str) -> str:
+    """Извлекает заголовок H1 из начала .md файла."""
+    for line in draft_content.splitlines():
+        line = line.strip()
+        if line.startswith("# "):
+            return line[2:].strip()
+    return "Untitled"
+
+
+def extract_episode_number(draft_content: str) -> str:
+    """Пытается найти номер эпизода из текста черновика."""
+    match = re.search(r'(?:эпизод|ep\.?)\s*(\d+)', draft_content, re.IGNORECASE)
+    if match:
+        return match.group(1)
+    match = re.search(r'(?:КП|KP)\s*(?:эпизод|ep\.?)?\s*(\d+)', draft_content, re.IGNORECASE)
+    if match:
+        return match.group(1)
+    return "1"
+
+
+def sanitize_filename(name: str) -> str:
+    """Очищает строку для безопасного использования как имя файла/папки."""
+    name = re.sub(r'[<>:"/\\|?*]', '', name)
+    name = name.replace(' ', '_')
+    name = re.sub(r'_+', '_', name).strip('_')
+    return name or "Untitled"
+
+
+def _next_try_suffix(md_path: str, img_path: str) -> str:
+    """Определяет суффикс _tryN для файлов, если они уже существуют.
+    
+    Если md_path и img_path не существуют — возвращает '' (чистый первый проход).
+    Иначе находит наименьший N, при котором md_path и img_path с суффиксом
+    не существуют, и возвращает '_try{N}'.
+    """
+    if not os.path.exists(md_path) and not os.path.exists(img_path):
+        return ""
+
+    base_md, ext_md = os.path.splitext(md_path)
+    base_img, ext_img = os.path.splitext(img_path)
+
+    n = 2
+    while True:
+        suffix = f"_try{n}"
+        candidate_md = f"{base_md}{suffix}{ext_md}"
+        candidate_img = f"{base_img}{suffix}{ext_img}"
+        if not os.path.exists(candidate_md) and not os.path.exists(candidate_img):
+            return suffix
+        n += 1
+        if n > 100:  # Предохранитель
+            return f"_try{n}"
+
+
+def _draft_name_to_analysis_filename(draft_filename: str) -> str:
+    """Преобразует имя файла черновика в имя файла анализа."""
+    base = os.path.splitext(draft_filename)[0].lower()
+    match = re.search(r'(\d+)$', base)
+    episode_num = match.group(1) if match else "1"
+    return f"KP_epizod_{episode_num}.md"
+
+
+def _save_full_analysis_md(shots_list: list, analysis_path: str):
+    """Сохраняет полный ответ анализа LLM в один .md файл."""
+    lines = [
+        "---",
+        "type: analysis",
+        "generated: full_shot_list",
+        "---",
+        "",
+        "# Полный анализ сценария",
+        "",
+        f"Всего кадров: {len(shots_list)}",
+        "",
     ]
-    for payload in payloads:
-        try:
-            response = requests.post(unload_url, headers=headers, json=payload, timeout=10)
-            if response.status_code == 200:
-                return response, payload
-            if response.status_code in (400, 404):
-                continue
-            return response, payload
-        except Exception:
+
+    for shot in shots_list:
+        if not isinstance(shot, dict):
             continue
 
-    alternative_url = f"{unload_url}/{instance_id}"
-    try:
-        response = requests.post(alternative_url, headers=headers, timeout=10)
-        return response, {"url": alternative_url}
-    except Exception:
-        return None, None
+        sid = shot.get("shot_id") or shot.get("id") or "???"
+        desc = shot.get("description") or shot.get("cinematic_description") or "Нет описания"
+        chars = shot.get("characters") or shot.get("main_characters") or []
+        location = shot.get("location") or "Неизвестно"
 
-def auto_load_lm_studio(lm_studio_base_url: str, model_key: str):
-    """Проверяет, загружена ли модель. Если нет — принудительно загружает её в VRAM"""
-    api_url = normalize_api_url(lm_studio_base_url)
-    print(f"[~] Проверка статуса модели {model_key} перед стартом...")
-    
-    try:
-        response = requests.get(f"{api_url}/models", timeout=5)
-        if response.status_code != 200:
-            print(f"[-] Не удалось связаться с API для проверки статуса. Код: {response.status_code}")
-            return False
-            
-        models_data = response.json()
-        models_list = models_data.get("models") or models_data.get("data") or []
-        
-        # Проверяем, запущен ли уже хоть один инстанс нужной модели
-        is_already_loaded = False
-        for model in models_list:
-            m_id = model.get("id") or model.get("key") or model.get("instance_id") or ""
-            if model_key in m_id:
-                loaded_instances = model.get("loaded_instances") or []
-                if loaded_instances:
-                    is_already_loaded = True
-                    print(f"[+] Модель {model_key} ОЖИДАЕТ в VRAM и готова к работе.")
-                    return True
+        prompt = ""
+        known_keys = ["prompt", "reusable_prompt", "midjourney_prompt", "flux_prompt", "visual_prompt", "image_prompt"]
+        for k in known_keys:
+            if shot.get(k):
+                prompt = str(shot.get(k)).strip()
+                break
 
-        if not is_already_loaded:
-            print(f"[~] Модель {model_key} НЕ загружена. Отправка команды на автозагрузку...")
-            load_url = f"{api_url}/models/load"
-            headers = {"Content-Type": "application/json"}
-            # Для LM Studio достаточно передать model_key (иногда в объекте конфигурации)
-            payload = {"model": model_key}
-            
-            load_res = requests.post(load_url, headers=headers, json=payload, timeout=300)
-            if load_res.status_code == 200:
-                print(f"[УСПЕХ] Модель {model_key} успешно загружена в VRAM! Начинаем инференс.")
-                return True
+        lines.append(f"## Кадр {sid}")
+        lines.append("")
+        lines.append(f"**Локация:** {location}")
+        lines.append("")
+        if chars:
+            if isinstance(chars, list):
+                chars_str = ", ".join(str(c) for c in chars)
             else:
-                print(f"[-] Ошибка автозагрузки. Код: {load_res.status_code}. Ответ: {load_res.text}")
-                print("[!] Пожалуйста, активируйте модель в интерфейсе LM Studio вручную.")
-                return False
-    except Exception as e:
-        print(f"[!] Исключение при автозагрузке модели: {e}")
-        return False
+                chars_str = str(chars)
+            lines.append(f"**Персонажи:** {chars_str}")
+            lines.append("")
+        lines.append("### 🎬 Режиссерское описание")
+        lines.append(desc)
+        lines.append("")
+        if prompt:
+            lines.append("### ✏️ Reusable Prompt")
+            lines.append("```text")
+            lines.append(prompt)
+            lines.append("```")
+            lines.append("")
 
-def auto_unload_lm_studio(lm_studio_base_url: str):
-    """Успешно отлаженная выгрузка всех инстансов из VRAM"""
-    api_url = normalize_api_url(lm_studio_base_url)
-    print("[~] Автоматический запрос списка запущенных в VRAM моделей...")
-    
-    try:
-        response = requests.get(f"{api_url}/models", timeout=5)
-        if response.status_code != 200:
-            print(f"[-] Не удалось получить список моделей. Код: {response.status_code}")
-            return False
-            
-        models_data = response.json()
-        instances_to_unload = []
-        models_list = models_data.get("models") or models_data.get("data") or []
-        
-        for model in models_list:
-            model_key = model.get("key") or model.get("id") or model.get("instance_id") or "unknown"
-            loaded = model.get("loaded_instances") or []
-            if loaded:
-                for instance in loaded:
-                    inst_id = instance.get("id") or instance.get("instance_id") or model_key
-                    instances_to_unload.append(inst_id)
-            else:
-                inst_id = model.get("instance_id") or model.get("id")
-                if inst_id:
-                    instances_to_unload.append(inst_id)
+        lines.append("---")
+        lines.append("")
 
-        if not instances_to_unload:
-            print("[~] Активных инстансов в VRAM не обнаружено.")
-            return True
+    content = "\n".join(lines)
 
-        unload_url = f"{api_url}/models/unload"
-        headers = {"Content-Type": "application/json"}
-        
-        for instance_id in instances_to_unload:
-            print(f"[~] Отправка команды на выгрузку: {instance_id}...")
-            unload_res, payload = request_unload(unload_url, instance_id, headers)
-            
-            if unload_res and unload_res.status_code == 200:
-                print(f"[УСПЕХ] Модель {instance_id} успешно выгружена из VRAM!")
-            else:
-                print(f"[!] Не удалось выгрузить {instance_id}.")
-        return True
-    except Exception as e:
-        print(f"[!] Исключение при автовыгрузке: {e}")
-        return False
+    os.makedirs(os.path.dirname(analysis_path), exist_ok=True)
+    with open(analysis_path, "w", encoding="utf-8") as f:
+        f.write(content)
+
+    print(f"[+] Полный анализ сохранён: {analysis_path} ({len(shots_list)} кадров)")
+
 
 # --- ОСНОВНОЙ ПАЙПЛАЙН ---
 
-def run_pipeline(draft_filename="ideas_test.md", canvas_name="КР_Эпизод_1_Сториборд"):
+def run_pipeline(draft_filename=None):
+    """Запуск пайплайна."""
     print("[+] ЗАПУСК СИСТЕМЫ AI FILM FACTORY")
-    
+
     config = load_config()
-    agent = DirectorAgent(config)
+
+    if draft_filename is None:
+        draft_filename = config.get("draft_filename", "ideas_test.md")
+    print(f"[+] Черновик: {draft_filename}")
+
+    agent = DirectorAgent(config, base_dir=APP_DIR)
+    ref_manager = ReferenceManager()
     canvas_gen = CanvasGenerator(columns=6, row_gap=200)
-    
+
+    # --- Подготовка временного клиента Comfy (только для освобождения VRAM, не автозапуск) ---
+    temp_comfy = ComfyUIClient(
+        server_address=config.get("comfyui_api_url", "http://127.0.0.1:8188"),
+        comfyui_path=config.get("comfyui_path"),
+        auto_start=False,
+        launcher_path=config.get("comfyui_launcher_path")
+    )
+
+    # --- LM Studio: автозапуск если не запущен ---
+    lm_studio = LMStudioClient(
+        base_url=config.get("lm_studio_api_url", "http://localhost:1234"),
+        launch_path=config.get("lm_studio_path") if config.get("auto_start_lm_studio", True) else None
+    )
+
+    # ВСЕГДА проверяем ComfyUI и чистим его VRAM перед работой с LM Studio,
+    # чтобы избежать конфликта GPU-памяти независимо от того, запущен LM Studio или нет.
+    print("[~] Проверяю ComfyUI и освобождаю VRAM перед работой с LM Studio...")
+    try:
+        if temp_comfy.is_available(timeout=2):
+            temp_comfy.free_memory()
+    except Exception:
+        pass
+
+    if not lm_studio.ensure_available(timeout=30):
+        print("[-] LM Studio недоступен. Прекращаю запуск.")
+        return
+
+    # --- ComfyUI: инициализация ---
+    comfy = ComfyUIClient(
+        server_address=config.get("comfyui_api_url", "http://127.0.0.1:8188"),
+        comfyui_path=config.get("comfyui_path"),
+        auto_start=config.get("auto_start_comfyui", True),
+        startup_timeout=config.get("comfyui_startup_timeout", 120),
+        launcher_path=config.get("comfyui_launcher_path")
+    )
+
     draft_path = os.path.join(DRAFTS_DIR, draft_filename)
-    canvas_path = os.path.join(STORYBOARDS_DIR, f"{canvas_name}.canvas")
-    
-    os.makedirs(SHOTS_DIR, exist_ok=True)
-    os.makedirs(STORYBOARDS_DIR, exist_ok=True)
-    
+
     if not os.path.exists(draft_path):
         print(f"[-] Файл черновика не найден: {draft_path}")
         return
@@ -172,25 +233,51 @@ def run_pipeline(draft_filename="ideas_test.md", canvas_name="КР_Эпизод_
     with open(draft_path, "r", encoding="utf-8") as f:
         draft_content = f.read()
 
-    # Извлекаем базовый адрес LM Studio из конфигурации агента
-    lm_studio_url = agent.config.get("lm_studio_api_url", "http://127.0.0.1:1234/v1")
+    title = extract_title_from_draft(draft_content)
+    episode_num = extract_episode_number(draft_content)
+    print(f"[+] Заголовок: '{title}'")
+    print(f"[+] Эпизод: {episode_num}")
 
-    # [НОВОЕ] Шаг 1.5: Автоматическая загрузка Qwen, если она спит на диске
-    auto_load_lm_studio(lm_studio_url, TARGET_MODEL_KEY)
+    episode_folder = f"epizod_{episode_num}"
+    shots_dir = os.path.join(BASE_DIR, "03_Shots", episode_folder)
+    canvas_name = sanitize_filename(title)
 
-    # 2. Текстовый инференс через Qwen
-    print("[+] Шаг 2: Передача черновика Режиссерскому Агенту...")
-    raw_shots_data = agent.analyze_draft_with_fallback(draft_content)
-    
+    canvas_path = os.path.join(STORYBOARDS_DIR, f"{canvas_name}.canvas")
+    print(f"[+] Canvas: {canvas_name}.canvas")
+    print(f"[+] Shots dir: 03_Shots/{episode_folder}/")
+
+    os.makedirs(shots_dir, exist_ok=True)
+    os.makedirs(STORYBOARDS_DIR, exist_ok=True)
+
+    target_style = config.get("target_style") or load_config().get("target_style") or DEFAULT_TARGET_STYLE
+    print(f"[+] Используется визуальный стиль: '{target_style}'")
+
+    style_block = load_style_from_template(target_style)
+    if style_block:
+        print(f"[+] Блок стиля загружен ({len(style_block)} chars)")
+    else:
+        print(f"[~] Стиль '{target_style}' не найден, генерация без стилевого блока.")
+        style_block = ""
+
+    # 4. Текстовый инференс через LLMProvider
+    print("[+] Шаг 4: Передача черновика Режиссерскому Агенту...")
+
+    # КЛЮЧЕВОЕ ИЗМЕНЕНИЕ: автоматический chunked анализ для больших черновиков
+    draft_length = len(draft_content)
+    if draft_length > CHUNKED_THRESHOLD:
+        print(f"[~] Черновик большой ({draft_length} символов > {CHUNKED_THRESHOLD}). "
+              f"Используется анализ по сценам (chunked)...")
+        raw_shots_data = agent.analyze_draft_chunked(draft_content)
+    else:
+        print(f"[~] Черновик компактный ({draft_length} символов). "
+              f"Используется прямой анализ...")
+        raw_shots_data = agent.analyze_draft_with_fallback(draft_content)
+
     if not raw_shots_data:
         print("[-] Не удалось получить данные раскадровки от модели.")
         return
 
-    # 3. АВТОВЫГРУЗКА ИЗ VRAM (Твой рабочий метод)
-    print("[+] Шаг 3: Текст успешно обработан. Освобождаем ресурсы GPU...")
-    auto_unload_lm_studio(lm_studio_url)
-
-    # Нормализуем полученный массив кадров
+    # Нормализуем массив кадров
     shots_list = []
     if isinstance(raw_shots_data, dict):
         if "shots" in raw_shots_data:
@@ -200,35 +287,110 @@ def run_pipeline(draft_filename="ideas_test.md", canvas_name="КР_Эпизод_
     elif isinstance(raw_shots_data, list):
         shots_list = raw_shots_data
 
-    # 4. Генерация карточек кадров (.md) с форматированием списка персонажей
-    print(f"[+] Шаг 4: Создание карточек кадров (.md) в {SHOTS_DIR}...")
+    # ФИЛЬТР: отбрасываем пустые/битые кадры (без описания, без персонажей, без локации)
+    def _is_valid_shot(shot: dict) -> bool:
+        if not isinstance(shot, dict):
+            return False
+        desc = shot.get("description") or shot.get("cinematic_description") or ""
+        chars = shot.get("characters") or shot.get("main_characters") or []
+        location = shot.get("location") or ""
+        if desc.strip():
+            return True
+        if isinstance(chars, list) and len(chars) > 0:
+            return True
+        if location.strip() and location.strip().lower() != "неизвестно":
+            return True
+        return False
+
+    valid_shots = [s for s in shots_list if isinstance(s, dict) and _is_valid_shot(s)]
+    filtered_count = len(shots_list) - len(valid_shots)
+    if filtered_count > 0:
+        print(f"[!] Отфильтровано {filtered_count} пустых/битых кадров (из {len(shots_list)})")
+        shots_list = valid_shots
+
+    if not shots_list:
+        print("[-] После фильтрации пустых кадров не осталось ни одного валидного кадра. Прекращаю.")
+        return
+
+    # Переприсваиваем shot_id последовательно 1..N, чтобы устранить дублирование
+    # из chunked анализа (каждая сцена нумерует с 1)
+    for idx, shot in enumerate(shots_list):
+        if isinstance(shot, dict):
+            shot["shot_id"] = idx + 1
+
+    # 4а. Сохраняем ПОЛНЫЙ анализ
+    print(f"[+] Шаг 4а: Сохранение полного анализа сценария...")
+    analysis_filename = _draft_name_to_analysis_filename(draft_filename)
+    analysis_path = os.path.join(BASE_DIR, "03_Shots", analysis_filename)
+    _save_full_analysis_md(shots_list, analysis_path)
+    analysis_rel_path = f"AI_Film_Factory_Sandbox/03_Shots/{analysis_filename}"
+
+    # 4b. Генерация карточек кадров + рендеринг графики
+    print(f"[+] Шаг 4b: Создание карточек кадров (.md) и запуск генерации картинок...")
+
+    providers = config.get("providers", {})
+    comfy_required = providers.get("image_generation", "").lower() == "comfyui" or providers.get("text_generation", "").lower() != "gemini"
     
+    # Словарь для хранения актуальных имён файлов (с учётом суффикса _tryN)
+    actual_filenames = {}
+
+    if comfy_required:
+        print("[+] Проверка ComfyUI и освобождение VRAM перед генерацией графики...")
+        # Перед запуском Comfy — убедимся, что LM Studio выгрузил свои модели
+        try:
+            if lm_studio.is_available(timeout=2):
+                ModelUnloader(lm_studio).free_vram()
+        except Exception:
+            pass
+
+        if not comfy.ensure_gpu_free():
+            print("[-] Не удалось гарантировать свободную VRAM ComfyUI. Прекращаю генерацию графики.")
+            return
+    else:
+        print("[~] ComfyUI не требуется для текущей конфигурации. Пропуск проверки.")
+
+    # Инициализируем PromptBuilder для сборки финальных промптов
+    prompt_builder = PromptBuilder(BASE_DIR, config)
+    print(f"[+] PromptBuilder инициализирован для сборки финальных промптов")
+
+    # Инициализируем один экземпляр ModelUnloader для всего цикла (избегаем дублирующих HTTP-запросов)
+    model_unloader = ModelUnloader(lm_studio)
+
     for shot in shots_list:
         if not isinstance(shot, dict):
             continue
-            
+
         sid = shot.get("shot_id") or shot.get("id") or "000"
         desc = shot.get("description") or shot.get("cinematic_description") or "Нет описания"
-        
-        # Бронебойный поиск промпта
-        prompt = ""
-        known_keys = ["prompt", "reusable_prompt", "midjourney_prompt", "flux_prompt", "visual_prompt", "image_prompt"]
-        for k in known_keys:
-            if shot.get(k):
-                prompt = str(shot.get(k)).strip()
-                break
-        if not prompt:
-            for key, value in shot.items():
-                if isinstance(value, str) and ("lineart style" in value.lower() or "comic book" in value.lower()):
-                    prompt = value.strip()
-                    break
-        if not prompt or prompt == "```text":
-            prompt = f"(lineart style, comic book sketch) cinematic shot of scene, highly detailed"
 
-        # --- ЧИСТЫЙ YAML-СПИСОК ДЛЯ CHARACTERS (С ТИРЕ И ПЕРЕНОСОМ) ---
-        chars_raw = shot.get("characters") or []
+        # --- НОВОЕ: Собираем финальный промпт через PromptBuilder ---
+        # PromptBuilder сам подставит описания персонажей из CharacterRegistry,
+        # стиль из styles_registry.json и шаблон сцены из scene_templates.json
+        final_prompt = comfy.build_prompt_from_shot(
+            shot_data=shot,
+            base_dir=BASE_DIR,
+            config=config,
+        )
+        final_negative = comfy.get_negative_prompt(
+            base_dir=BASE_DIR,
+            config=config,
+        )
+
+        if not final_prompt or final_prompt == "```text":
+            final_prompt = f"(lineart style, comic book sketch) cinematic shot of scene, highly detailed"
+
+        # --- НОВОЕ: Получаем референсные изображения персонажей ---
+        chars_for_prompt = shot.get("main_characters") or shot.get("characters") or []
+        ref_images = comfy.get_reference_images(
+            characters=chars_for_prompt if isinstance(chars_for_prompt, list) else [],
+            base_dir=BASE_DIR,
+            config=config,
+        )
+
+        # --- Формируем YAML для кадра ---
+        chars_raw = shot.get("characters") or shot.get("main_characters") or []
         location = shot.get("location") or "Неизвестно"
-        
+
         yaml_lines = []
         if chars_raw:
             if isinstance(chars_raw, list):
@@ -241,16 +403,38 @@ def run_pipeline(draft_filename="ideas_test.md", canvas_name="КР_Эпизод_
                 for c in split_chars:
                     yaml_lines.append(f'\n  - "[[{c}]]"')
 
-        if yaml_lines:
-            yaml_characters = "".join(yaml_lines)
-        else:
-            yaml_characters = " []"
+        yaml_characters = "".join(yaml_lines) if yaml_lines else " []"
+
+        # --- Добавляем референсные изображения в YAML ---
+        yaml_references = ""
+        if ref_images:
+            ref_yaml_lines = []
+            for ref_path in ref_images:
+                # Преобразуем абсолютный путь в относительный для Obsidian
+                rel_path = os.path.relpath(ref_path, BASE_DIR)
+                ref_yaml_lines.append(f'\n  - "[[{filename}]]"')
+            yaml_references = "".join(ref_yaml_lines)
 
         md_filename = f"shot_{sid}.md"
         img_filename = f"shot_{sid}_lineart.jpg"
-        md_path_full = os.path.join(SHOTS_DIR, md_filename)
+        md_path_full = os.path.join(shots_dir, md_filename)
+        img_path_full = img_filename
+        # img_path_full = os.path.join(shots_dir, img_filename)
+
+        # Определяем суффикс _tryN, если файлы уже существуют
+        try_suffix = _next_try_suffix(md_path_full, img_path_full)
+        if try_suffix:
+            md_filename = f"shot_{sid}{try_suffix}.md"
+            img_filename = f"shot_{sid}{try_suffix}_lineart.jpg"
+            md_path_full = os.path.join(shots_dir, md_filename)
+            img_path_full = os.path.join(shots_dir, img_filename)
         
-        # Сборка разметки карточки (.md)
+        # Сохраняем актуальные имена файлов для данного кадра
+        actual_filenames[sid] = {
+            "md_filename": md_filename,
+            "img_filename": img_filename,
+        }
+
         lines = [
             "---",
             "type: shot",
@@ -258,44 +442,71 @@ def run_pipeline(draft_filename="ideas_test.md", canvas_name="КР_Эпизод_
             f'characters:{yaml_characters}',
             f'location: "{location}"',
             'style: "lineart"',
+            f'final_prompt: "{final_prompt[:100].strip()}..."',
+        ]
+        if yaml_references:
+            lines.append(f'reference_images:{yaml_references}')
+        lines += [
             "---",
             "",
             "### 🎬 Режиссерское описание",
             desc,
             "",
-            "### ✏️ Reusable Prompt",
+            "### ✏️ Собранный финальный промпт",
             "```text",
-            prompt,
+            final_prompt,
             "```",
             "",
             "### 🖼️ Визуализация кадра",
-            f"![[AI_Film_Factory_Sandbox/03_Shots/epizod_1/{img_filename}]]"
+            f"![[AI_Film_Factory_Sandbox/03_Shots/{episode_folder}/{img_filename}]]"
         ]
         md_content = "\n".join(lines)
-        
+
         with open(md_path_full, "w", encoding="utf-8") as f:
             f.write(md_content)
 
-    print(f"[+] Создано карточек: {len(shots_list)}")
+        if not os.path.exists(img_path_full):
+            print(f"[~] [LM Studio] Unloading model before frame {sid}...")
+            model_unloader.free_vram(verbose=False)
 
-    # 5. Сборка путей и построение сетки Obsidian Canvas
+            print(f"[~] [ComfyUI] Generating image for frame {sid}...")
+            comfy.generate_image(
+                prompt=final_prompt,
+                shot_id=sid,
+                output_path=img_path_full,
+                model_name=TARGET_GRAPHICS_MODEL,
+                style_block=style_block
+            )
+
+            print(f"[~] [ComfyUI] Freeing VRAM after frame {sid}...")
+            comfy.free_memory()
+        else:
+            print(f"[~] Кадр {sid}: Визуализация уже существует. Пропуск.")
+
+    print(f"[+] Всего обработано карточек: {len(shots_list)}")
+
+    # 5. Сборка холста-сетки Obsidian Canvas
+    # Пути в .canvas файле должны быть относительно корня Obsidian vault (D:\projects\KP\comic)
     print(f"[+] Шаг 5: Сборка холста-сетки Obsidian Canvas...")
     canvas_ready_shots = []
     for shot in shots_list:
         if not isinstance(shot, dict):
             continue
         sid = shot.get("shot_id") or shot.get("id") or "000"
-        md_filename = f"shot_{sid}.md"
-        img_filename = f"shot_{sid}_lineart.jpg"
         
+        # Используем актуальные имена файлов (с учётом суффикса _tryN)
+        filenames = actual_filenames.get(sid, {})
+        md_filename = filenames.get("md_filename", f"shot_{sid}.md")
+        img_filename = filenames.get("img_filename", f"shot_{sid}_lineart.jpg")
+
         canvas_ready_shots.append({
             "shot_id": sid,
-            "md_path": f"03_Shots/epizod_1/{md_filename}",
-            "img_path": f"03_Shots/epizod_1/{img_filename}"
+            "md_path": f"AI_Film_Factory_Sandbox/03_Shots/{episode_folder}/{md_filename}",
+            "img_path": f"AI_Film_Factory_Sandbox/03_Shots/{episode_folder}/{img_filename}"
         })
 
-    canvas_gen.generate_storyboard(canvas_ready_shots, canvas_path)
-    print("[==>] ПАЙПЛАЙН ЗАВЕРШЕН УСПЕШНО! ВСЕ РЕСУРСЫ СВОБОДНЫ ДЛЯ FLUX!")
+    canvas_gen.generate_storyboard(canvas_ready_shots, canvas_path, analysis_md_path=analysis_rel_path)
+    print("[==>] ПАЙПЛАЙН ЗАВЕРШЕН УСПЕШНО! ВСЕ КАРТОЧКИ И ГРАФИКА ОТПРАВЛЕНЫ В OBSIDIAN!")
 
 if __name__ == "__main__":
     run_pipeline()

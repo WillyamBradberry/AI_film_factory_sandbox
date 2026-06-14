@@ -1,0 +1,24 @@
+# Node.js / React / Vue
+node_modules/
+npm-debug.log*
+
+# Python
+__pycache__/
+*.pyc
+.env
+venv/
+
+# Java / Maven / Gradle
+target/
+.gradle/
+build/
+
+# IDEs and Editors
+.vscode/
+.idea/
+*.suo
+*.ntvs*
+
+# Operating System Files
+.DS_Store
+Thumbs.db

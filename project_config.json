@@ -1,0 +1,28 @@
+{
+  "vault_root": "D:\\projects\\KP\\comic",
+  "target_style": "Terminator 1",
+  "vision_model": "qwen3.6-35b-a3b",
+  "default_prompt_rule_set": "flux2_klein",
+  "prompt_rule_sets": {
+    "flux2_klein": "AI_Film_Factory_Sandbox/05_Prompt_Rules/Model_Guides/Rules for FLUX.2-Klein-9B-FP8.md"
+  },
+  "entities": {
+    "Hell-dog-white-lord": {
+      "main_reference": "AI_Film_Factory_Sandbox/02_Database/Characters/attachments/Hell-dog-white-lord.png",
+      "type": "monster"
+    },
+    "Hell-dog-wet-bastard": {
+      "main_reference": "AI_Film_Factory_Sandbox/02_Database/Characters/attachments/Hell-dog-wet-bastard.png",
+      "type": "monster"
+    },
+    "comandante": {
+      "main_reference": "characters/character_sheet/Comandante/Komandante Character Sheet.png",
+      "face_ref": "AI_Film_Factory_Sandbox/02_Database/Characters/attachments/Komandante - real photo.png",
+      "type": "character"
+    },
+    "tor": {
+      "main_reference": "characters/character_sheet/Tor/TOR-main-concept-illustration.png",
+      "type": "character"
+    }
+  }
+}
