@@ -438,6 +438,243 @@ class ComfyUIClient:
             print(f"[-] Критическая ошибка в клиенте ComfyUI: {e}")
             return False
 
+    @staticmethod
+    def load_workflow_from_file(workflow_path: str) -> dict | None:
+        """Load a ComfyUI workflow from a JSON file.
+
+        Supports both UI workflow format (full ComfyUI export with nodes/links/groups)
+        and API format (simplified {node_id: {class_type, inputs}}).
+
+        UI workflows are automatically converted to API format by extracting
+        only the node definitions needed for execution.
+
+        Args:
+            workflow_path: Path to the .json workflow file.
+
+        Returns:
+            API-compatible workflow dict, or None if loading fails.
+        """
+        if not os.path.isfile(workflow_path):
+            print(f"[-] Workflow file not found: {workflow_path}")
+            return None
+
+        try:
+            with open(workflow_path, "r", encoding="utf-8") as f:
+                raw = json.load(f)
+        except Exception as e:
+            print(f"[-] Failed to load workflow: {e}")
+            return None
+
+        # API format: dict of {node_id: {class_type, inputs, _meta}}
+        if isinstance(raw, dict) and all(
+            isinstance(v, dict) and "class_type" in v for v in raw.values() if isinstance(v, dict)
+        ):
+            # Check if it looks like API format (no "nodes" key)
+            if "nodes" not in raw:
+                print(f"[+] Loaded API workflow: {workflow_path}")
+                return raw
+
+        # UI format: has "nodes" and "links" arrays — convert to API
+        if isinstance(raw, dict) and "nodes" in raw:
+            return ComfyUIClient._ui_to_api_workflow(raw, workflow_path)
+
+        print(f"[-] Unrecognized workflow format: {workflow_path}")
+        return None
+
+    @staticmethod
+    def _ui_to_api_workflow(ui_workflow: dict, source_path: str = "") -> dict:
+        """Convert ComfyUI UI workflow format to API format.
+
+        UI format has: {nodes: [{id, type, inputs, widgets_values, ...}], links: [...]}
+        API format has: {node_id: {class_type: str, inputs: {name: value_or_link}}}
+        """
+        api_workflow = {}
+        node_map = {}  # id -> {class_type, inputs}
+
+        for node in ui_workflow.get("nodes", []):
+            node_id = str(node.get("id"))
+            node_type = node.get("type", "")
+
+            # Skip non-executable nodes (notes, group markers, etc.)
+            skip_types = {"MarkdownNote", "PrimitiveInt", "PrimitiveString", "PrimitiveFloat",
+                          "PrimitiveStringMultiline", "Note", "Reroute", "PrimitiveNode"}
+            if node_type in skip_types:
+                continue
+
+            inputs = {}
+
+            # Extract inputs from widget values (first positional inputs)
+            widgets_values = node.get("widgets_values", [])
+            input_defs = node.get("inputs", [])
+
+            for i, inp_def in enumerate(input_defs):
+                inp_name = inp_def.get("name", "")
+                inp_type = inp_def.get("type", "")
+
+                # Skip connected inputs (they have a "link" field) — they're handled by links
+                if inp_def.get("link") is not None:
+                    continue
+
+                # For widget inputs, get value from widgets_values
+                if i < len(widgets_values):
+                    val = widgets_values[i]
+                    if isinstance(val, (str, int, float, bool)):
+                        inputs[inp_name] = val
+                    elif isinstance(val, list):
+                        inputs[inp_name] = val[0] if len(val) == 1 else val
+
+            node_map[node_id] = {"class_type": node_type, "inputs": inputs}
+
+        # Process links to add input connections
+        # links format: [link_id, from_node_id, from_slot, to_node_id, to_slot, type_str]
+        for link in ui_workflow.get("links", []):
+            if len(link) >= 5:
+                from_id, from_slot, to_id, to_slot = str(link[1]), link[2], str(link[3]), link[4]
+                if to_id in node_map and from_id in node_map:
+                    # Find the input name for this slot
+                    to_node = next((n for n in ui_workflow["nodes"] if str(n["id"]) == to_id), None)
+                    if to_node:
+                        to_inputs = to_node.get("inputs", [])
+                        # Find the input at this slot
+                        connected_inputs = [inp for inp in to_inputs if inp.get("link") is not None]
+                        if to_slot < len(connected_inputs):
+                            inp_name = connected_inputs[to_slot].get("name", f"input_{to_slot}")
+                            node_map[to_id]["inputs"][inp_name] = [from_id, from_slot]
+
+        api_workflow = node_map
+        print(f"[+] Converted UI workflow to API format: {len(api_workflow)} nodes")
+        return api_workflow
+
+    @staticmethod
+    def inject_prompt(workflow: dict, prompt_text: str, negative_prompt: str = "") -> dict:
+        """Inject prompt text into a workflow.
+
+        Finds CLIPTextEncode nodes and sets their text input.
+        Looks for nodes with titles containing 'Positive' or 'Prompt' for the main prompt.
+
+        Args:
+            workflow: API-format workflow dict.
+            prompt_text: The positive prompt text.
+            negative_prompt: Optional negative prompt text.
+
+        Returns:
+            Modified workflow dict.
+        """
+        workflow = json.loads(json.dumps(workflow))  # deep copy
+
+        for node_id, node_data in workflow.items():
+            if not isinstance(node_data, dict):
+                continue
+            class_type = node_data.get("class_type", "")
+            if class_type != "CLIPTextEncode":
+                continue
+
+            title = node_data.get("_meta", {}).get("title", "").lower()
+            if "negative" in title:
+                if negative_prompt:
+                    node_data["inputs"]["text"] = negative_prompt
+            elif "positive" in title or "prompt" in title:
+                node_data["inputs"]["text"] = prompt_text
+            else:
+                # Default: first non-negative CLIPTextEncode gets the positive prompt
+                node_data["inputs"]["text"] = prompt_text
+
+        return workflow
+
+    @staticmethod
+    def inject_model(workflow: dict, model_name: str) -> dict:
+        """Inject model name into UNETLoader node.
+
+        Args:
+            workflow: API-format workflow dict.
+            model_name: Name of the UNET model file.
+
+        Returns:
+            Modified workflow dict.
+        """
+        workflow = json.loads(json.dumps(workflow))
+
+        for node_id, node_data in workflow.items():
+            if not isinstance(node_data, dict):
+                continue
+            if node_data.get("class_type") == "UNETLoader":
+                node_data["inputs"]["unet_name"] = model_name
+
+        return workflow
+
+    @staticmethod
+    def inject_seed(workflow: dict, seed: int) -> dict:
+        """Inject seed into RandomNoise node.
+
+        Args:
+            workflow: API-format workflow dict.
+            seed: Random seed value.
+
+        Returns:
+            Modified workflow dict.
+        """
+        workflow = json.loads(json.dumps(workflow))
+
+        for node_id, node_data in workflow.items():
+            if not isinstance(node_data, dict):
+                continue
+            if node_data.get("class_type") == "RandomNoise":
+                node_data["inputs"]["noise_seed"] = seed
+
+        return workflow
+
+    @staticmethod
+    def inject_references(workflow: dict, reference_images: list[str], max_refs: int = 7) -> dict:
+        """Add LoadImage nodes for reference images and connect to the prompt.
+
+        Creates new LoadImage nodes and adds them to the workflow.
+        These reference images will be available for IP-Adapter or similar
+        reference-based generation.
+
+        Args:
+            workflow: API-format workflow dict.
+            reference_images: List of image file paths.
+            max_refs: Maximum number of reference images to inject.
+
+        Returns:
+            Modified workflow dict with LoadImage nodes added.
+        """
+        if not reference_images:
+            return workflow
+
+        workflow = json.loads(json.dumps(workflow))
+
+        # Find the max existing node ID
+        max_node_id = 0
+        for node_id in workflow:
+            try:
+                nid = int(node_id)
+                if nid > max_node_id:
+                    max_node_id = nid
+            except (ValueError, TypeError):
+                pass
+
+        # Add LoadImage nodes for each reference
+        for i, img_path in enumerate(reference_images[:max_refs]):
+            if not os.path.isfile(img_path):
+                print(f"[~] Reference image not found, skipping: {img_path}")
+                continue
+
+            node_id = str(max_node_id + 1 + i)
+            filename = os.path.basename(img_path)
+
+            workflow[node_id] = {
+                "inputs": {
+                    "image": filename,
+                    "upload": "image"
+                },
+                "class_type": "LoadImage",
+                "_meta": {"title": f"Reference {i+1}: {filename}"}
+            }
+            print(f"[+] Added LoadImage node {node_id} for reference: {filename}")
+
+        return workflow
+
     def free_memory(self, unload_models: bool = True, free_memory: bool = True) -> bool:
         """Освобождает VRAM в ComfyUI (выгружает модели из памяти)."""
         try:
