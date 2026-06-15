@@ -22,7 +22,7 @@ def load_style_from_template(style_name: str, template_path: str = None) -> str 
     """
     if template_path is None:
         template_path = os.path.normpath(
-            os.path.join(os.path.dirname(__file__), "templates", "stylesheet.md")
+            os.path.join(os.path.dirname(__file__), "..", "templates", "stylesheet.md")
         )
 
     if not os.path.exists(template_path):
@@ -58,7 +58,7 @@ def list_available_styles(template_path: str = None) -> list[str]:
     """Возвращает список доступных имён стилей из stylesheet.md."""
     if template_path is None:
         template_path = os.path.normpath(
-            os.path.join(os.path.dirname(__file__), "templates", "stylesheet.md")
+            os.path.join(os.path.dirname(__file__), "..", "templates", "stylesheet.md")
         )
 
     if not os.path.exists(template_path):

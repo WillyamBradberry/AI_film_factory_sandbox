@@ -69,11 +69,9 @@ def next_try_suffix(md_path: str, img_path: str) -> str:
 
 
 def draft_name_to_analysis_filename(draft_filename: str) -> str:
-    """Convert draft filename to analysis filename."""
-    base = os.path.splitext(draft_filename)[0].lower()
-    match = re.search(r'(\d+)$', base)
-    episode_num = match.group(1) if match else "1"
-    return f"KP_epizod_{episode_num}.md"
+    """Convert draft filename to analysis filename (sanitized)."""
+    base = os.path.splitext(draft_filename)[0]
+    return sanitize_filename(base) + ".md"
 
 
 def is_valid_shot(shot: dict) -> bool:

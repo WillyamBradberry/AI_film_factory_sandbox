@@ -42,6 +42,8 @@ class ComfyUIClient:
         config: Optional[dict] = None,
         style_key: Optional[str] = None,
         scene_type: Optional[str] = None,
+        screenplay_characters: Optional[list[str]] = None,
+        screenplay_monsters: Optional[list[str]] = None,
     ) -> str:
         """Собирает финальный промпт из данных кадра через PromptBuilder.
 
@@ -51,13 +53,19 @@ class ComfyUIClient:
             config: Конфигурация проекта.
             style_key: Ключ стиля (опционально).
             scene_type: Тип сцены (опционально).
+            screenplay_characters: Все персонажи сценария (для фильтрации «призраков»).
+            screenplay_monsters: Монстры сценария (для фильтрации гибридов).
 
         Returns:
             Готовый промпт для ComfyUI.
         """
         self._ensure_prompt_builder(base_dir, config)
         if self._prompt_builder:
-            return self._prompt_builder.build_prompt(shot_data, style_key, scene_type)
+            return self._prompt_builder.build_prompt(
+                shot_data, style_key, scene_type,
+                screenplay_characters=screenplay_characters,
+                screenplay_monsters=screenplay_monsters,
+            )
 
         # Fallback: если PromptBuilder недоступен, используем старый метод
         return self._fallback_prompt_from_shot(shot_data)

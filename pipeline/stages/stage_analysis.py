@@ -1,3 +1,5 @@
+import os
+
 """
 Stage 1: Analysis — reads draft, splits into scenes, analyzes with DirectorAgent.
 
@@ -45,7 +47,7 @@ def run_stage_analysis(draft_content: str, config: dict, base_dir: str, draft_fi
     agent = DirectorAgent(config, base_dir=base_dir)
     title = extract_title_from_draft(draft_content)
     episode_num = extract_episode_number(draft_content)
-    episode_folder = f"epizod_{episode_num}"
+    episode_folder = sanitize_filename(os.path.splitext(draft_filename)[0]) if draft_filename else f"epizod_{episode_num}"
     canvas_name = sanitize_filename(title)
 
     # Analyze draft (chunked for large, direct for small)

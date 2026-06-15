@@ -1,6 +1,8 @@
 ---
 type: character
-name: Лара
+name:
+  - Лара
+  - Lara
 ---
 
 ### Описание

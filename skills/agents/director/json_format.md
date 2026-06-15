@@ -12,7 +12,6 @@ description: JSON structure and field requirements for shot objects. Used by Dir
 {
   "shot_id": "001",
   "cinematic_description": "Full cinematic description of the shot",
-  "reusable_prompt": "[Composition]: ...\n[Subject]: ...\n[Style]: ...",
   "main_characters": ["CharacterName"],
   "location": "LocationName"
 }
@@ -21,7 +20,6 @@ description: JSON structure and field requirements for shot objects. Used by Dir
 ### Field specifications:
 - `shot_id`: String, unique across the entire shot list. Padded with zeros (e.g., "001", "042").
 - `cinematic_description`: String, detailed visual description including action, framing, camera angle, lighting, emotional tone.
-- `reusable_prompt`: String, section-based prompt following the STRICT FORMAT rules.
 - `main_characters`: Array of strings. Empty array `[]` if no characters present.
 - `location`: String, consistent naming across shots that share the same location.
 

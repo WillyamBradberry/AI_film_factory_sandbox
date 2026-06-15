@@ -20,7 +20,7 @@ from pipeline.comfy_client import ComfyUIClient
 from pipeline.lm_studio_client import LMStudioClient
 from pipeline.model_unloader import ModelUnloader
 from pipeline.style_loader import load_style_from_template
-from pipeline.server_utils import next_try_suffix, draft_name_to_analysis_filename
+from pipeline.server_utils import next_try_suffix, draft_name_to_analysis_filename, sanitize_filename
 
 TARGET_GRAPHICS_MODEL = "flux-2-klein-9b-fp8.safetensors"
 DEFAULT_TARGET_STYLE = "Terminator 1"
@@ -87,6 +87,10 @@ def run_stage_render(
         launch_path=config.get("lm_studio_path") if config.get("auto_start_lm_studio", True) else None,
     )
 
+    if config.get("auto_start_lm_studio", True):
+        print("[~] Проверка доступности LM Studio перед рендерингом...")
+        lm_studio.ensure_available(timeout=30)
+
     # Check ComfyUI and free VRAM
     providers = config.get("providers", {})
     comfy_required = providers.get("image_generation", "").lower() == "comfyui" or providers.get("text_generation", "").lower() != "gemini"
@@ -135,25 +139,39 @@ def run_stage_render(
 
         yaml_characters = "".join(yaml_lines) if yaml_lines else " []"
 
+        # # Build YAML for references
+        # yaml_references = ""
+        # if ref_images:
+        #     ref_yaml_lines = []
+        #     for ref_path in ref_images:
+        #         rel_path = os.path.relpath(ref_path, base_dir)
+        #         ref_yaml_lines.append(f'\n  - "[[{rel_path}]]"')
+        #     yaml_references = "".join(ref_yaml_lines)
+        
         # Build YAML for references
         yaml_references = ""
         if ref_images:
             ref_yaml_lines = []
             for ref_path in ref_images:
-                rel_path = os.path.relpath(ref_path, base_dir)
-                ref_yaml_lines.append(f'\n  - "[[{rel_path}]]"')
+                # Исправлено: берём только имя файла, без длинного пути
+                filename = os.path.basename(ref_path)
+                ref_yaml_lines.append(f'\n  - "[[{filename}]]"')
             yaml_references = "".join(ref_yaml_lines)
 
-        # Determine filenames with _tryN suffix
+        # Determine filenames with model+style suffix
+        model_short = "flux2" if "flux" in TARGET_GRAPHICS_MODEL.lower() else "sdxl"
+        style_short = sanitize_filename(target_style).lower()
+        suffix_tag = f"_{model_short}_{style_short}"
+
         md_filename = f"shot_{sid}.md"
-        img_filename = f"shot_{sid}_lineart.jpg"
+        img_filename = f"shot_{sid}{suffix_tag}.png"
         md_path_full = os.path.join(shots_dir, md_filename)
         img_path_full = os.path.join(shots_dir, img_filename)
 
         try_suffix = next_try_suffix(md_path_full, img_path_full)
         if try_suffix:
             md_filename = f"shot_{sid}{try_suffix}.md"
-            img_filename = f"shot_{sid}{try_suffix}_lineart.jpg"
+            img_filename = f"shot_{sid}{suffix_tag}{try_suffix}.png"
             md_path_full = os.path.join(shots_dir, md_filename)
             img_path_full = os.path.join(shots_dir, img_filename)
 
@@ -169,7 +187,7 @@ def run_stage_render(
             f'shot_id: "{sid}"',
             f'characters:{yaml_characters}',
             f'location: "{location}"',
-            'style: "lineart"',
+            f'style: "{target_style}"',
             f'final_prompt: "{final_prompt[:100].strip()}..."',
         ]
         if yaml_references:

@@ -15,6 +15,51 @@ from pipeline.prompt_builder import PromptBuilder
 from pipeline.comfy_client import ComfyUIClient
 
 
+def _extract_screenplay_characters(shots_list: list) -> list[str]:
+    """Извлекает уникальный список персонажей из всех кадров сценария.
+
+    Собирает main_characters/characters из каждого кадра и возвращает
+    дедуплицированный список. Используется для фильтрации «призрачных»
+    персонажей, которых нет в сценарии.
+    """
+    seen = set()
+    result = []
+    for shot in shots_list:
+        if not isinstance(shot, dict):
+            continue
+        chars = shot.get("main_characters") or shot.get("characters") or []
+        if isinstance(chars, str):
+            chars = [c.strip() for c in chars.split(",") if c.strip()]
+        for c in chars:
+            c_lower = c.lower().strip()
+            if c_lower and c_lower not in seen:
+                seen.add(c_lower)
+                result.append(c)
+    return result
+
+
+def _extract_screenplay_monsters(shots_list: list) -> list[str]:
+    """Извлекает уникальный список монстров из кадров сценария.
+
+    Собирает enemies из каждого кадра и возвращает дедуплицированный список.
+    Используется для фильтрации гибридов и монстров, которых нет в сценарии.
+    """
+    seen = set()
+    result = []
+    for shot in shots_list:
+        if not isinstance(shot, dict):
+            continue
+        enemies = shot.get("enemies") or []
+        if isinstance(enemies, str):
+            enemies = [e.strip() for e in enemies.split(",") if e.strip()]
+        for e in enemies:
+            e_lower = e.lower().strip()
+            if e_lower and e_lower not in seen:
+                seen.add(e_lower)
+                result.append(e)
+    return result
+
+
 def run_stage_prompt(
     shots_list: list,
     config: dict,
@@ -25,6 +70,9 @@ def run_stage_prompt(
     For each shot, uses PromptBuilder to assemble the final prompt
     (including character descriptions, style, scene template) and
     collects reference images for the characters in the shot.
+
+    Списки персонажей и монстров сценария собираются ОДИН раз
+    и передаются в PromptBuilder для фильтрации.
 
     Args:
         shots_list: Validated shots from Stage 2.
@@ -48,15 +96,24 @@ def run_stage_prompt(
         launcher_path=config.get("comfyui_launcher_path"),
     )
 
+    # Собираем списки персонажей и монстров сценария (для фильтрации)
+    screenplay_characters = _extract_screenplay_characters(shots_list)
+    screenplay_monsters = _extract_screenplay_monsters(shots_list)
+    print(f"[+] STAGE 3: Персонажи сценария: {screenplay_characters}")
+    if screenplay_monsters:
+        print(f"[+] STAGE 3: Монстры сценария: {screenplay_monsters}")
+
     for shot in shots_list:
         if not isinstance(shot, dict):
             continue
 
-        # Build final prompt
+        # Build final prompt с фильтрацией персонажей/монстров
         final_prompt = comfy.build_prompt_from_shot(
             shot_data=shot,
             base_dir=base_dir,
             config=config,
+            screenplay_characters=screenplay_characters,
+            screenplay_monsters=screenplay_monsters,
         )
         if not final_prompt or final_prompt == "```text":
             final_prompt = "(lineart style, comic book sketch) cinematic shot of scene, highly detailed"

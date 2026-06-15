@@ -3,9 +3,8 @@ PromptBuilder — сборка финальных промптов для ComfyU
 
 Конкатенирует:
 - action/cinematic информацию из анализа
-- описания персонажей из CharacterRegistry
-- описания монстров из CharacterRegistry
-- шаблоны стилей из styles_registry.json
+- описания персонажей из CharacterRegistry (с фильтрацией по плану камеры)
+- описания монстров (только если явно указаны в кадре)
 - шаблоны сцен из scene_templates.json
 """
 
@@ -14,7 +13,12 @@ import re
 import json
 from typing import Optional
 from pipeline.character_registry import CharacterRegistry
-
+from pipeline.prompt_adapter import (
+    detect_shot_type,
+    filter_character_description,
+    filter_monsters_for_shot,
+    filter_characters_for_shot,
+)
 
 # Стили загружаются ТОЛЬКО из stylesheet.md через style_loader в server.py.
 # styles_registry.json больше не используется.
@@ -73,6 +77,8 @@ class PromptBuilder:
         shot_data: dict,
         style_key: Optional[str] = None,
         scene_type: Optional[str] = None,
+        screenplay_characters: Optional[list[str]] = None,
+        screenplay_monsters: Optional[list[str]] = None,
     ) -> str:
         """Собирает финальный промпт из структурированных данных кадра.
 
@@ -84,6 +90,8 @@ class PromptBuilder:
                 - location: локация
             style_key: Ключ стиля (например, "lineart").
             scene_type: Тип сцены (например, "action", "dialogue").
+            screenplay_characters: Все персонажи сценария (для фильтрации «призраков»).
+            screenplay_monsters: Монстры сценария (для фильтрации гибридов).
 
         Returns:
             Готовый промпт для отправки в ComfyUI.
@@ -99,43 +107,49 @@ class PromptBuilder:
         rp = shot_data.get("reusable_prompt", "")
         parsed_sections = self._parse_reusable_prompt(rp)
 
-        # 3. Добавляем описания персонажей
+        # 3. Определяем тип плана (shot_type) для фильтрации описаний
+        composition_text = parsed_sections.get("composition", "")
+        shot_type = detect_shot_type(
+            cinematic_description=cinematic,
+            composition=composition_text,
+            composition_from_reusable=rp,
+        )
+
+        # 4. Добавляем описания персонажей (с фильтрацией по плану камеры)
         characters = shot_data.get("main_characters", [])
         if not characters and "subject" in parsed_sections:
-            # Пытаемся извлечь имена из секции subject
             characters = self._extract_names_from_section(
                 parsed_sections["subject"]
             )
 
+        # Фильтрация «призрачных» персонажей
+        if screenplay_characters and characters:
+            characters = filter_characters_for_shot(characters, screenplay_characters)
+
         character_descriptions = []
         for char_name in characters:
-            desc = self.character_registry.get_character_description(char_name)
+            # get_description пробует и character, и monster registry
+            desc = self.character_registry.get_description(char_name)
             if desc:
-                character_descriptions.append(desc)
+                # Адаптивная фильтрация по плану камеры
+                filtered_desc = filter_character_description(desc, shot_type)
+                if filtered_desc:
+                    character_descriptions.append(filtered_desc)
             else:
-                # Если описание не найдено, хотя бы добавим имя
                 character_descriptions.append(f"character: {char_name}")
 
         if character_descriptions:
             parts.append(". ".join(character_descriptions))
 
-        # 4. Добавляем описания монстров (если есть)
+        # 5. Монстры — ТОЛЬКО если явно указаны в shot_data["enemies"]
+        # Убран агрессивный авто-поиск монстров по ключевым словам
         enemies = shot_data.get("enemies", [])
         if not enemies and "enemies" in parsed_sections:
             enemies = self._extract_names_from_section(parsed_sections["enemies"])
-        
-        # Также ищем упоминания монстров в описании кадра
-        description_text = (shot_data.get("cinematic_description", "") + " " + 
-                           shot_data.get("description", "") + " " +
-                           parsed_sections.get("composition", ""))
-        monster_keywords = ["hell", "mutant", "monster", "dog", "cat", "creature", "beast", "hound"]
-        if not enemies and description_text:
-            # Проверяем, есть ли в описании известные монстры из registry
-            for monster_key in self.character_registry.list_monsters():
-                monster_normalized = monster_key.lower()
-                if monster_normalized in description_text.lower():
-                    enemies.append(monster_key)
-                    break  # Добавляем только первого найденного
+
+        # Фильтрация монстров: убираем тех, кого нет в сценарии
+        if enemies and screenplay_monsters is not None:
+            enemies = filter_monsters_for_shot(enemies, screenplay_characters or [], screenplay_monsters)
 
         monster_descriptions = []
         for monster_name in enemies:
@@ -147,32 +161,7 @@ class PromptBuilder:
 
         if monster_descriptions:
             parts.append(". ".join(monster_descriptions))
-        elif description_text:
-            # Если враги не указаны явно, но в описании есть ключевые слова — добавляем общее описание
-            if any(kw in description_text.lower() for kw in monster_keywords):
-                # Ищем в описании названия монстров ("hell-dog", "hellcat", etc.)
-                monster_patterns = ["hell.?dog", "hell.?cat", "hellhound", "mutant", "hellspawn"]
-                found_monsters = []
-                for pattern in monster_patterns:
-                    if re.search(pattern, description_text, re.IGNORECASE):
-                        # Ищем в реестре по ключу, содержащему этот паттерн
-                        for mkey in self.character_registry.list_monsters():
-                            if re.search(pattern, mkey, re.IGNORECASE):
-                                desc = self.character_registry.get_monster_description(mkey)
-                                if desc and desc not in found_monsters:
-                                    found_monsters.append(desc)
-                if found_monsters:
-                    parts.append(". ".join(found_monsters))
-                else:
-                    # Fallback: добавляем дефолтное описание мутантов
-                    default_monster = self.character_registry.get_monster_description("all monsters average descriptions")
-                    if default_monster:
-                        parts.append(default_monster)
 
-        # 5. Стиль не добавляется — он передаётся отдельно через style_block
-        #    из stylesheet.md в server.py -> comfy.generate_image()
-        #    (см. server.py строки 407-408)
-        
         # 6. Добавляем шаблон сцены
         if not scene_type:
             scene_type = self._detect_scene_type(shot_data, parsed_sections)
@@ -188,7 +177,6 @@ class PromptBuilder:
         # 7. Добавляем локацию
         location = shot_data.get("location", "")
         if not location and "composition" in parsed_sections:
-            # Пытаемся извлечь локацию из composition секции
             location = self._extract_location(parsed_sections["composition"])
 
         if location:
@@ -206,28 +194,13 @@ class PromptBuilder:
     def build_negative_prompt(
         self, style_key: Optional[str] = None
     ) -> str:
-        """Возвращает пустой негативный промпт (для FLUX2 не нужен).
-
-        Args:
-            style_key: Не используется (заглушка для совместимости).
-
-        Returns:
-            Всегда пустая строка.
-        """
+        """Возвращает пустой негативный промпт (для FLUX2 не нужен)."""
         return ""
 
     def get_reference_images(
         self, characters: list[str], max_images: int = 7
     ) -> list[str]:
-        """Возвращает пути к референсным изображениям персонажей.
-
-        Args:
-            characters: Список имён персонажей.
-            max_images: Максимальное количество изображений (лимит ComfyUI).
-
-        Returns:
-            Список путей к изображениям.
-        """
+        """Возвращает пути к референсным изображениям персонажей."""
         images = []
         for char_name in characters:
             if len(images) >= max_images:
@@ -238,17 +211,8 @@ class PromptBuilder:
         return images
 
     def _parse_reusable_prompt(self, rp: str) -> dict[str, str]:
-        """Парсит reusable_prompt на секции.
-
-        Ожидает формат:
-        [Composition]: text
-        [Subject]: text
-        [Enemies]: text
-        [Style]: text
-        [Lighting]: text
-        """
+        """Парсит reusable_prompt на секции."""
         sections = {}
-        # Ищем секции в формате [Name]: content
         pattern = r"\[([^\]]+)\]:\s*(.*?)(?=\n\[|$)"
         matches = re.findall(pattern, rp, re.DOTALL | re.IGNORECASE)
         for name, content in matches:
@@ -256,19 +220,14 @@ class PromptBuilder:
         return sections
 
     def _extract_names_from_section(self, section_text: str) -> list[str]:
-        """Извлекает имена персонажей из секции.
-
-        Ожидает формат: "Name1, Name2, Name3" или "Name1 and Name2"
-        """
+        """Извлекает имена персонажей из секции."""
         if not section_text:
             return []
-        # Разделяем по запятым, "and", "и"
         names = re.split(r"[,\s]+(?:and|и)\s*|[,\s]+", section_text)
         return [n.strip() for n in names if n.strip()]
 
     def _extract_location(self, composition_text: str) -> str:
         """Извлекает локацию из текста композиции."""
-        # Простая эвристика: ищем после слов "location:", "in", "at"
         location_match = re.search(
             r"(?:location:?\s*|in\s+|at\s+)([a-zA-Z\s,]+?)(?:\.|$)",
             composition_text,
@@ -286,7 +245,6 @@ class PromptBuilder:
         composition = parsed_sections.get("composition", "").lower()
         text = f"{cinematic} {composition}"
 
-        # Простая эвристика
         if any(w in text for w in ["fight", "shoot", "run", "attack", "explode", "action"]):
             return "action"
         if any(w in text for w in ["talk", "speak", "dialogue", "conversation"]):

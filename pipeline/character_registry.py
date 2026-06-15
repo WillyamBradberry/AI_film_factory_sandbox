@@ -12,59 +12,15 @@ import os
 import re
 import json
 from typing import Optional
+from pipeline.translit import (
+    TRANSLIT_TABLE, NAME_ALIASES, DEFAULT_DESCRIPTIONS,
+    normalize_name, transliterate,
+)
 
 
 class CharacterRegistry:
     """Реестр персонажей и монстров с загрузкой описаний из базы."""
-
-    # Таблица транслитерации: латиница → кириллица
-    _TRANSLIT_TABLE = {
-        "tor": "тор",
-        "komandante": "команданте",
-        "komendant": "команданте",
-        "commander": "команданте",
-        "comandante": "команданте",
-        "kreker": "крекер",
-        "krekер": "крекер",
-        "devochka": "девочка",
-        "girl": "девочка",
-        "gusar": "гусар",
-        "lara": "лара",
-        "donatello": "донателло",
-        "gik": "гик",
-        "matt": "мэтт",
-        "helldog": "хелл дог",
-        "hell-dog": "хелл дог",
-        "hellcat": "хелл кот",
-        "hell-cat": "хелл кот",
-        "hell cat": "хелл кот",
-        "hell cat": "кошак",
-        "hell cat": "кот",
-        "hell cat": "кошка",
-    }
-    
-    # Псевдонимы: разные формы имён → нормализованный ключ
-    _NAME_ALIASES = {
-        "commandante": "komandante",
-        "commander": "komandante",
-        "comandante": "komandante",
-        "kreker": "крэкер",
-        "krekер": "крэкер",
-        "donatello": "донателло",
-        "lara": "лара",
-        "gusar": "гусар",
-        "gik": "гик",
-        "devochka": "девочка",
-        "girl": "девочка",
-        "Lara girl": "девочка Лара",
-        "tor": "тор",
-    }
-    
-    # Дефолтные описания для персонажей без описания в базе
-    _DEFAULT_DESCRIPTIONS = {
-        "matt": "Average man 30yo",
-        "мэтт": "Average man 30yo",
-    }
+    # Таблицы транслитерации и aliases импортируются из pipeline.translit
 
     def __init__(self, base_dir: str):
         self.base_dir = base_dir
@@ -202,15 +158,11 @@ class CharacterRegistry:
 
     @staticmethod
     def _normalize_name(name: str) -> str:
-        if not name:
-            return ""
-        normalized = name.lower().strip()
-        normalized = re.sub(r"[\s\-_]+", " ", normalized)
-        return normalized
+        return normalize_name(name)
 
     def _transliterate(self, name: str) -> str:
         normalized = self._normalize_name(name)
-        return self._TRANSLIT_TABLE.get(normalized, name)
+        return TRANSLIT_TABLE.get(normalized, name)
 
     def _fuzzy_find_character(self, normalized_name: str) -> Optional[str]:
         if not normalized_name:
@@ -244,7 +196,7 @@ class CharacterRegistry:
             desc = self._character_descriptions.get(translit)
             if desc:
                 return desc
-        alias = self._NAME_ALIASES.get(normalized)
+        alias = NAME_ALIASES.get(normalized)
         if alias:
             desc = self._character_descriptions.get(alias)
             if desc:
@@ -257,7 +209,7 @@ class CharacterRegistry:
         desc = self._fuzzy_find_character(normalized)
         if desc:
             return desc
-        return self._DEFAULT_DESCRIPTIONS.get(normalized)
+        return DEFAULT_DESCRIPTIONS.get(normalized)
 
     def get_monster_description(self, name: str) -> Optional[str]:
         normalized = self._normalize_name(name)

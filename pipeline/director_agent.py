@@ -4,6 +4,7 @@ import re
 from pipeline.ai_provider import LLMProvider
 from pipeline.model_unloader import ModelUnloader
 from pipeline.load_prompt import load_prompt
+from pipeline.translit import get_translit_variants
 
 
 def _next_shot_id(last_id):
@@ -50,32 +51,9 @@ class DirectorAgent:
     def _get_translit_variants(self, latin_name: str) -> list[str]:
         """Возвращает варианты транслитерации для латинского имени.
         
-        Например, для "komandante" вернёт ["команданте"].
+        Делегирует к pipeline.translit.get_translit_variants().
         """
-        translit_table = {
-            "tor": ["тор"],
-            "komandante": ["команданте"],
-            "komendant": ["команданте"],
-            "commander": ["команданте"],
-            "commandante": ["команданте"],
-            "kreker": ["крекер"],
-            "devochka": ["девочка"],
-            "girl": ["девочка"],
-            "gusar": ["гусар"],
-            "lara": ["лара"],
-            "donatello": ["донателло"],
-            "gik": ["гик"],
-            "matt": ["мэтт"],
-            "hell-dog": ["хелл-дог", "хелл дог", "собака"],
-            "hell dog": ["хелл-дог", "хелл дог", "собака"],
-            "helldog": ["хелл-дог", "хелл дог", "собака"],
-            "hell-cat": ["хелл-кот", "хелл кот", "кошка"],
-            "hell cat": ["хелл-кот", "хелл кот", "кошка"],
-            "hellcat": ["хелл-кот", "хелл кот", "кошка"],
-        }
-        
-        normalized = latin_name.lower().strip()
-        return translit_table.get(normalized, [])
+        return get_translit_variants(latin_name)
 
     def _load_entity_type_from_file(self, content: str) -> str | None:
         """Извлекает type из frontmatter .md файла."""

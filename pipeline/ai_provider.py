@@ -5,6 +5,7 @@ import requests
 from PIL import Image
 from io import BytesIO
 from dotenv import load_dotenv
+from pipeline.lm_studio_client import LMStudioClient
 
 
 load_dotenv()  # Загружает переменные окружения из .env файла (например, GEMINI_API_KEY)
@@ -146,6 +147,26 @@ class LLMProvider:
         if base.endswith("/v1"):
             return f"{base}/chat/completions"
         return f"{base}/v1/chat/completions"
+
+    def _get_lm_studio_client(self) -> LMStudioClient:
+        return LMStudioClient(
+            base_url=self.config.get("lm_studio_api_url", "http://127.0.0.1:1234"),
+            launch_path=self.config.get("lm_studio_path") if self.config.get("auto_start_lm_studio", True) else None,
+        )
+
+    def _is_lm_studio_available(self, timeout: int = 5) -> bool:
+        try:
+            health = requests.get(
+                str(self.config.get("lm_studio_api_url", "http://127.0.0.1:1234")).rstrip("/v1") + "/v1/models",
+                timeout=timeout,
+            )
+            return health.status_code == 200
+        except Exception:
+            return False
+
+    def _ensure_lm_studio_available(self, timeout: int = 60) -> bool:
+        client = self._get_lm_studio_client()
+        return client.ensure_available(timeout=timeout)
 
     # ── Gemini: текст ───────────────────────────────────────────────
 
@@ -319,7 +340,16 @@ class LLMProvider:
         """Отправляет изображение в Vision-модель LM Studio."""
         url = self._get_lm_studio_chat_url()
         model = str(self.config.get("lm_studio_model", "qwen3.6-35b-a3b")).strip()
-
+        if not self._is_lm_studio_available(timeout=2):
+            if self.config.get("auto_start_lm_studio", True):
+                print("[LM Studio] Сервер недоступен. Пытаюсь автозапустить...")
+                if not self._ensure_lm_studio_available(timeout=60):
+                    print("[-] Не удалось запустить LM Studio автоматически.")
+                    return None
+                print("[LM Studio] Сервер запущен.")
+            else:
+                print("[-] LM Studio не запущен и автостарта отключён.")
+                return None
         try:
             health = requests.get(f"{self.config.get('lm_studio_api_url', 'http://127.0.0.1:1234/v1').rstrip('/v1')}/v1/models", timeout=5)
             if health.status_code != 200:
@@ -398,6 +428,19 @@ class LLMProvider:
 
         if provider == "lm_studio" or use_fallback:
             print("[+] Используется LM Studio (текст)...")
+            if not self._is_lm_studio_available(timeout=2):
+                if self.config.get("auto_start_lm_studio", True):
+                    print("[LM Studio] Сервер недоступен. Пытаюсь автозапустить...")
+                    if not self._ensure_lm_studio_available(timeout=60):
+                        print("[-] Не удалось запустить LM Studio автоматически.")
+                        if not use_fallback:
+                            return None
+                    else:
+                        print("[LM Studio] Сервер запущен.")
+                else:
+                    print("[-] LM Studio не запущен и автостарта отключён.")
+                    if not use_fallback:
+                        return None
             result = self._call_lm_studio_text(system_instruction, prompt, force_no_reasoning=force_no_reasoning)
             if result:
                 return result

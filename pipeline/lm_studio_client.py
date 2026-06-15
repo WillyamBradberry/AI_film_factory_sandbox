@@ -3,6 +3,7 @@ import json
 import subprocess
 import time
 import os
+import shutil
 
 print("\033[36m    [!] lm_studio_client init...\033[0m")
 
@@ -247,17 +248,17 @@ class LMStudioClient:
                 stderr=subprocess.DEVNULL,
                 shell=False,
             )
-        
-            print("[LM Studio] Запускаю сервер через lms CLI...")
-            
-            # Запуск сервера
-            subprocess.Popen(
-                ["lms", "server", "start"],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                shell=False,
-                # cwd можно добавить, если нужно
-            )
+
+            if shutil.which("lms"):
+                print("[LM Studio] Запускаю сервер через lms CLI...")
+                subprocess.Popen(
+                    ["lms", "server", "start"],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    shell=False,
+                )
+            else:
+                print("[LM Studio] lms CLI не найден в PATH. Пропускаю команду запуска сервера через CLI.")
         except Exception as e:
             print(f"[-] [LM Studio] Ошибка при запуске: {e}")
             return False
