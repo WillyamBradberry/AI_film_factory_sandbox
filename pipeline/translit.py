@@ -38,11 +38,12 @@ NAME_ALIASES: dict[str, str] = {
     "tor": "tor",
     "kreker": "kreker",
     "donatello": "donatello",
-    "lara": "lara",
-    "gusar": "gusar",
-    "gik": "gik",
+    "lara": "devochka",          # lara → devochka
+    "девочка": "lara",            # девочка → lara
     "devochka": "devochka",
     "girl": "devochka",
+    "gusar": "gusar",
+    "gik": "gik",
 }
 
 # Варианты транслитерации (для director_agent._get_translit_variants)

@@ -229,7 +229,7 @@ class ComfyUIClient:
         print("[-] ComfyUI не стал доступен за отведенное время.")
         return False
 
-    def build_flux2_workflow(self, prompt_text, negative_prompt, model_name, width=1024, height=768, seed=42, steps=6, cfg=1.0):
+    def build_flux2_workflow(self, prompt_text, negative_prompt, model_name, width=1280, height=720, seed=42, steps=15, cfg=1.0):
         """Строит граф для FLUX.2-Klein-9B-FP8.
 
         Основан на файле FLUX2 KLEIN 9B STORYBOARD.json.

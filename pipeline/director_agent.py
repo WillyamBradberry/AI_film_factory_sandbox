@@ -185,7 +185,9 @@ class DirectorAgent:
             parts.append(output_rules)
 
         if parts:
-            return "\n\n".join(parts)
+            base = "\n\n".join(parts)
+            base += "\n\nYou MUST respond using this exact format. Nothing before or after the tags.\n\n<shot_list_json>\n[ \n  {\"shot_id\": \"001\", \"cinematic_description\": \"...\", \"main_characters\": [...], \"location\": \"...\"},\n  ...\n]\n</shot_list_json>"
+            return base
 
         # Last resort: minimal English instruction if ALL .md files are missing
         return (
@@ -233,6 +235,68 @@ class DirectorAgent:
 
         return instruction
 
+    @staticmethod
+    def extract_shot_list(response_text: str) -> str | None:
+        """Извлекает содержимое между тегами <shot_list_json> и </shot_list_json>.
+
+        Это предпочтительный метод парсинга. Если теги найдены, возвращается
+        чистый JSON-контент между ними. Если теги не найдены — возвращает None.
+
+        Args:
+            response_text: Сырой ответ LLM.
+
+        Returns:
+            Строка с JSON-массивом из тегов или None, если теги не найдены.
+        """
+        if not response_text:
+            return None
+        # Ищем содержимое между <shot_list_json> и </shot_list_json> (мультилайн)
+        match = re.search(
+            r'<shot_list_json>\s*(.*?)\s*</shot_list_json>',
+            response_text,
+            re.DOTALL,
+        )
+        if match:
+            extracted = match.group(1).strip()
+            if extracted:
+                return extracted
+        return None
+
+    @staticmethod
+    def extract_clean_json(text: str) -> str | None:
+        """Максимально надёжное извлечение JSON-массива из ответа LLM.
+
+        1. Отрезает весь thinking-контент (до </think> или </thinking>).
+        2. Находит самый большой JSON-массив (открывающая [ ... закрывающая ])
+           во всём оставшемся тексте.
+        3. Обрезает весь мусор до и после этого массива.
+
+        Returns:
+            Строка с чистым JSON-массивом или None, если массив не найден.
+        """
+        if not text:
+            return None
+
+        # 1. Отрезаем thinking-контент
+        if "</think>" in text:
+            text = text.split("</think>")[-1]
+        elif "</thinking>" in text:
+            text = text.split("</thinking>")[-1]
+
+        # 2. Находим первый '[' (начало JSON-массива)
+        start = text.find('[')
+        if start == -1:
+            return None
+
+        # 3. Находим последнюю ']' (конец JSON-массива)
+        end = text.rfind(']')
+        if end == -1 or end <= start:
+            return None
+
+        json_str = text[start:end + 1]
+        json_str = json_str.strip()
+        return json_str if json_str else None
+
     def _extract_json_snippet(self, text: str) -> str:
         """Пытается извлечь JSON-переменную из ответа LLM, даже если вокруг есть пояснения.
 
@@ -253,7 +317,12 @@ class DirectorAgent:
         if cleaned:
             text = cleaned
 
-        # Шаг 3: Если текст всё ещё не начинается с JSON — ищем внутри
+        # Шаг 3: Пробуем extract_clean_json (самый надёжный метод)
+        clean_json = self.extract_clean_json(text)
+        if clean_json:
+            return clean_json
+
+        # Шаг 4: Если текст всё ещё не начинается с JSON — ищем внутри
         if not (text.startswith('[') or text.startswith('{')):
             # Ищем JSON-массив внутри текста
             start = text.find('[')
@@ -482,15 +551,27 @@ class DirectorAgent:
           оборванный хвост ответа (то есть модель, скорее всего, не закончила
           и есть смысл запросить продолжение).
 
-        Расширенная защита:
-        1. Прямой json.loads (если повезло)
-        2. _extract_json_snippet — очистка thinking-префикса + поиск JSON
-        3. _extract_complete_json_prefix — восстановление оборванного JSON
+        Приоритет:
+        1. Извлечение из <shot_list_json> ... </shot_list_json> (предпочтительно)
+        2. Прямой json.loads (если повезло)
+        3. _extract_json_snippet — очистка thinking-префикса + поиск JSON
+        4. _extract_complete_json_prefix — восстановление оборванного JSON
         """
         if not result:
             return None, False
 
-        # Шаг 0: Сразу пробуем распарсить как есть
+        # Шаг 0: Извлечение из <shot_list_json> тегов
+        tag_content = self.extract_shot_list(result)
+        if tag_content is not None:
+            try:
+                parsed = json.loads(tag_content)
+                return parsed, False
+            except json.JSONDecodeError as e:
+                print(f"[~] Содержимое <shot_list_json> невалидный JSON: {e}")
+                # Пробуем repair дальше уже на tag_content
+                result = tag_content
+
+        # Шаг 1: Сразу пробуем распарсить как есть
         try:
             return json.loads(result), False
         except json.JSONDecodeError:
@@ -538,8 +619,18 @@ class DirectorAgent:
             print(f"[~] Извлечено {len(objects)} объектов из текста (fallback).")
             return objects, False
 
-        print(f"[-] Ошибка парсинга JSON из ответа LLM")
-        print(f"    Ответ начинается с: {result[:300]}")
+        # ФИНАЛЬНАЯ ОШИБКА: выводим максимум информации
+        print("[!] ═══════════════════════════════════════════════════════════")
+        print("[!] ⚠ ВНИМАНИЕ: НЕ УДАЛОСЬ РАСПАРСИТЬ JSON ИЗ ОТВЕТА МОДЕЛИ")
+        print("[!] ═══════════════════════════════════════════════════════════")
+        print(f"    Длина сырого ответа: {len(result)} символов")
+        print(f"    Первые 500 символов сырого ответа:")
+        print(f"    {result[:500]}")
+        print(f"    ... (обрезано) ...")
+        if len(result) > 500:
+            print(f"    Последние 200 символов:")
+            print(f"    {result[-200:]}")
+        print("[!] ═══════════════════════════════════════════════════════════")
         return None, False
 
     def _is_valid_shot(self, shot: dict) -> bool:
@@ -629,7 +720,8 @@ class DirectorAgent:
                     print("[~] Ответ не был валидным JSON. Пробую запросить модель еще раз с уточнением...")
                     retry_instruction = (
                         "The previous response was not valid JSON. "
-                        "Please respond again with ONLY a valid JSON array of shot objects, "
+                        "Please respond again with ONLY a valid JSON array wrapped in "
+                        "<shot_list_json> ... </shot_list_json> tags, "
                         "and do not include any explanations, markdown, or extra text."
                     )
                     prompt = f"{draft_text}\n\n{retry_instruction}"

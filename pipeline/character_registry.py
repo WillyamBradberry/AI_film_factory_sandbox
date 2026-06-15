@@ -75,7 +75,9 @@ class CharacterRegistry:
 
         if not entity_name:
             basename = os.path.splitext(os.path.basename(filepath))[0]
-            entity_name = basename
+            # Убираем суффиксы: -text-description, -description и т.д.
+            clean_name = re.sub(r'[-_](?:text[_-]?description|description)$', '', basename, flags=re.IGNORECASE)
+            entity_name = clean_name
 
         if not entity_name:
             return
@@ -184,6 +186,18 @@ class CharacterRegistry:
         for stored_name, desc in self._monster_descriptions.items():
             if normalized_name in stored_name or stored_name in normalized_name:
                 return desc
+        # Fallback: отбрасываем trailing 's' (множественное число → единственное)
+        if normalized_name.endswith('s'):
+            singular = normalized_name[:-1]
+            for stored_name, desc in self._monster_descriptions.items():
+                if stored_name == singular or singular in stored_name:
+                    return desc
+        # Fallback: ищем по вхождению без дефисов (hellcats → hellcat)
+        no_hyphen = normalized_name.replace('-', ' ').replace('_', ' ')
+        if no_hyphen != normalized_name:
+            for stored_name, desc in self._monster_descriptions.items():
+                if no_hyphen in stored_name or stored_name in no_hyphen:
+                    return desc
         return None
 
     def get_character_description(self, name: str) -> Optional[str]:
