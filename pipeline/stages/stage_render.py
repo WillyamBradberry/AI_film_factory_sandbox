@@ -21,6 +21,7 @@ from pipeline.lm_studio_client import LMStudioClient
 from pipeline.model_unloader import ModelUnloader
 from pipeline.style_loader import load_style_from_template
 from pipeline.server_utils import next_try_suffix, draft_name_to_analysis_filename, sanitize_filename
+from pipeline.shot_serializer import ShotStatus, save_shot_json, ensure_status_field
 
 TARGET_GRAPHICS_MODEL = "flux-2-klein-9b-fp8.safetensors"
 DEFAULT_TARGET_STYLE = "Terminator 1"
@@ -59,7 +60,7 @@ def run_stage_render(
         return {"shots_list": [], "canvas_path": "", "analysis_rel_path": ""}
 
     # Setup directories
-    shots_dir = os.path.join(base_dir, "shots", episode_folder)
+    shots_dir = os.path.join(base_dir, "storyboard", "shots", episode_folder)
     storyboards_dir = os.path.join(base_dir, "storyboards")
     os.makedirs(shots_dir, exist_ok=True)
     os.makedirs(storyboards_dir, exist_ok=True)
@@ -115,6 +116,9 @@ def run_stage_render(
     for shot in shots_list:
         if not isinstance(shot, dict):
             continue
+
+        # Ensure status field
+        ensure_status_field(shot)
 
         sid = shot.get("shot_id") or shot.get("id") or "000"
         desc = shot.get("description") or shot.get("cinematic_description") or "Нет описания"
@@ -204,7 +208,7 @@ def run_stage_render(
             "```",
             "",
             "### 🖼️ Визуализация кадра",
-            f"![[AI_Film_Factory_Sandbox/shots/{episode_folder}/{img_filename}]]",
+            f"![[AI_Film_Factory_Sandbox/storyboard/shots/{episode_folder}/{img_filename}]]",
         ]
         md_content = "\n".join(lines)
 
@@ -217,25 +221,33 @@ def run_stage_render(
             model_unloader.free_vram(verbose=False)
 
             print(f"[~] [ComfyUI] Generating image for frame {sid}...")
-            comfy.generate_image(
+            gen_result = comfy.generate_image(
                 prompt=final_prompt,
                 shot_id=sid,
                 output_path=img_path_full,
                 model_name=TARGET_GRAPHICS_MODEL,
                 style_block=style_block,
             )
+            if not gen_result.get("success"):
+                print(f"[-] STAGE 4: Failed to generate image for shot {sid}: {gen_result.get('error')}")
 
             print(f"[~] [ComfyUI] Freeing VRAM after frame {sid}...")
             comfy.free_memory()
         else:
             print(f"[~] Кадр {sid}: Визуализация уже существует. Пропуск.")
 
+        # Save shot as .json (canonical state)
+        shot["shot_id"] = sid
+        shot["generated_image"] = img_filename
+        shot["status"] = ShotStatus.COMPLETE.value
+        save_shot_json(shots_dir, shot)
+
     print(f"[+] STAGE 4: Всего обработано карточек: {len(shots_list)}")
 
     # Build canvas
     canvas_path = os.path.join(storyboards_dir, f"{canvas_name}.canvas")
     analysis_filename = draft_name_to_analysis_filename(draft_filename)
-    analysis_rel_path = f"AI_Film_Factory_Sandbox/shots/{analysis_filename}"
+    analysis_rel_path = f"AI_Film_Factory_Sandbox/storyboard/shots/{analysis_filename}"
 
     return {
         "shots_list": shots_list,

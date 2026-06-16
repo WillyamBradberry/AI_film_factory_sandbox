@@ -1,286 +1,59 @@
-# ТЗ: Рефакторинг Prompt Builder для Flux2 Klein
-
-## Цель
-
-Перейти от линейной конкатенации текста к структурированной сборке промпта из независимых блоков.
-
-Flux Klein лучше понимает промпты с явной структурой:
-
-1. Action / Scene
-    
-2. Characters
-    
-3. Composition
-    
-4. Location
-    
-5. Style
-    
-6. Lighting
-    
-
-Текущий сборщик нарушает эту структуру и смешивает данные разных уровней.
-
 ---
 
-# Проблемы текущей реализации
-
-## 1. Потеря описаний персонажей
-
-Сейчас персонаж может быть упомянут в сцене, но его внешний вид не попадает в итоговый промпт.
-
-Пример:
-
-shot_16
-
-Промпт содержит только:
-
-Komandante stands up...
-
-но не содержит описания внешности Команданте.
-
-Результат:  
-модель придумывает внешний вид самостоятельно.
-
----
-
-## 2. Использование character: NAME
-
-Сейчас сборщик генерирует:
-
-character: Команданте.
-
-Такой формат ухудшает качество генерации.
-
-Заменить на:
-
-или
-
-Никогда не использовать character:
-
----
-
-## 3. Смешение языков
-
-Запрещено:
-
-character: Команданте
-
-Komandante
-
-в одном промпте.
-
-Для генерации должен использоваться один язык.
-
-Рекомендуется:  
-только английские идентификаторы персонажей.
-
----
-
-## 4. Инъекция мусорных блоков
-
-Сейчас в промпт попадают неизвестные фразы:
-
-A terrifying depiction...  
-extreme angle...  
-distorted perspective...
-
-которые отсутствуют в сценарии.
-
-Необходимо добавить строгую фильтрацию источников данных.
-
-Prompt Builder не должен генерировать собственные художественные интерпретации.
-
-Только данные из:
-
-- scene
-    
-- shot
-    
-- character bible
-    
-- style profile
-    
-
----
-
-## 5. Конфликтующие инструкции
-
-Пример:
-
-harsh daylight
-
-и одновременно
-
-soft lighting
-
-или
-
-medium shot
-
-и одновременно
-
-close-up
-
-Сборщик обязан выполнять конфликт-анализ.
-
-При обнаружении нескольких значений одной категории:
-
-camera  
-lighting  
-composition  
-shot_size
-
-оставлять только одно значение.
-
----
-
-# Новая архитектура
-
-Каждый промпт собирается из блоков.
-
-## Block 1. Scene Action
-
-Что происходит.
-
-Пример:
-
-Komandante and Tor enter a ruined garage.  
-A ceiling hatch opens.  
-A folding ladder descends.
-
----
-
-## Block 2. Character Definitions
-
-Для каждого персонажа:
-
-Всегда добавлять описание всех персонажей,  
-участвующих в кадре.
-
-Даже если персонаж уже появлялся в предыдущем кадре.
-
----
-
-## Block 3. Composition
-
-Отдельный блок.
-
-Пример:
-
-[Composition]:  
-Komandante in foreground.  
-Hell-dog on top of him.  
-Barghest charging from background.
-
-Никогда не смешивать композицию с действием.
-
----
-
-## Block 4. Camera
-
-Пример:
-
-Above the waist shot.  
-Eye level camera.  
-Balanced framing.
-
-Использовать отдельный блок.
-
----
-
-## Block 5. Location
-
-location: Ruined Garage
-
-Всегда отдельной строкой.
-
----
-
-## Block 6. Style
-
-Единый стиль из Style Profile.
-
-Запретить генерацию дополнительных художественных описаний.
-
----
-
-## Block 7. Lighting
-
-Отдельный блок.
-
-Только одна схема освещения.
-
----
-
-# Shot Type Rules
-
-Запретить generic формулировки.
-
-Medium shot часто интерпретируется Flux неправильно.
-
-Использовать:
-
-Above the waist shot  
-Close-up  
-Medium close-up  
-Full body shot  
-Wide shot
-
-из контролируемого словаря.
-
----
-
-# Monster Rules
-
-Для нечеловеческих существ автоматически добавлять:
-
-quadrupedal  
-never humanoid  
-never anthropomorphic
-
-если тип сущности = canine monster.
-
-Это устраняет гибриды человека и животного.
-
----
-
-# Character Injection Rules
-
-Если персонаж присутствует в поле characters:
-
-characters:
-
-- Komandante
-    
-- Tor
-    
-
-то Prompt Builder обязан вставить оба описания.
-
-Отсутствие описания персонажа считается ошибкой сборки.
-
----
-
-# Validation Layer
-
-Перед сохранением финального промпта выполнить проверки.
-
-ERROR если:
-
-- персонаж упомянут в сцене, но нет его описания
-    
-- два языка для одного имени
-    
-- присутствует character:
-    
-- найден конфликт shot type
-    
-- найден конфликт lighting
-    
-- найден конфликт camera
-    
-- найден неизвестный художественный текст вне разрешённых блоков
-    
-
-Сборка должна падать с ошибкой, а не генерировать повреждённый промпт.
+**Task: Refactor Project Structure + Implement Shot Status System + New CLI Modes**
+
+### 1. Folder Structure Update (User already moved the folder)
+
+- Move shots folder inside storyboard → new path: storyboard/shots
+- Update **ALL** paths in the codebase from shots/ to storyboard/shots/
+
+### 2. Changes to Individual Shot Files (shot_N.json or shot_N.md)
+
+For every shot file:
+
+- **Remove** the property final_prompt (no longer needed).
+- **Add** new status field: "status": "complete"
+  Possible values:
+	- complete
+	- rebuild (regenerate prompt only)
+	- regenerate (regenerate image only)
+	- recreate (full recreate: prompt + image)
+	  
+### 3. New Shot Management Functions
+
+Implement the following functions (preferably in a new or existing shot_manager.py or inside director_agent.py):
+
+- rebuild_prompt(shot_id) — Regenerate only the prompt for a shot when status is rebuild
+- regenerate_image(shot_id) — Send request to ComfyUI to regenerate only the image when status is regenerate
+- recreate_shot(shot_id) — Fully recreate both prompt and image when status is recreate
+
+### 4. New CLI Arguments for server.py
+
+Add support for these command-line parameters:
+python server.py --draft ideas_test      # Use ideas_test.md with higher priority than config file
+python server.py --comfy                 # Run only the image generation stage (skip analysis)
+python server.py --checkhealth           # Health check: verify "Full Scenario Analysis" and consistency with existing shots
+python server.py --checkup               # Check all shots by status and automatically trigger rebuild/regenerate/recreate as needed
+
+### 5. Detailed Requirements
+
+- Update all import paths and file operations to the new storyboard/shots structure.
+- When loading/saving shots, handle the new status field.
+- --checkhealth should:
+    - Check if "Full Scenario Analysis" file exists
+    - Compare mentioned shots/locations/characters in the analysis vs actual shot files and report mismatches.
+- --checkup should:
+    - Scan all shots
+    - If status ≠ complete, automatically run the corresponding action (rebuild, regenerate, or recreate)
+    - Update the main template / analysis file accordingly.
+
+### 6. Documentation Updates
+
+- Rewrite AI_Film_Factory_Sandbox/PROJECT_MATRIX.md
+- Update all running guides / README with the new CLI commands and usage examples.
+  
+**After finishing, please show me:**
+
+1. Updated server.py (main changes)
+2. Example of new shot_001.json structure
+3. Updated PROJECT_MATRIX.md (relevant sections)

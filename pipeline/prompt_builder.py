@@ -1,11 +1,22 @@
 """
-PromptBuilder — сборка финальных промптов для ComfyUI.
+PromptBuilder — structured prompt assembly for Flux2 Klein.
 
-Конкатенирует:
-- action/cinematic информацию из анализа
-- описания персонажей из CharacterRegistry (с фильтрацией по плану камеры)
-- описания монстров (только если явно указаны в кадре)
-- шаблоны сцен из scene_templates.json
+Each prompt is assembled from independent blocks:
+
+1. Scene Action      — what happens
+2. Character Definitions  — descriptions for all characters in frame
+3. Composition       — framing and placement
+4. Camera            — shot type from controlled vocabulary
+5. Location          — single line
+6. Style             — from Style Profile only
+7. Lighting          — single scheme only
+
+Validation layer ensures:
+- Every character in main_characters has a description
+- No 'character:' prefix
+- No mixed languages
+- No conflicting shot types / lighting / camera
+- No artistic garbage outside allowed blocks
 """
 
 import os
@@ -15,18 +26,33 @@ from typing import Optional
 from pipeline.character_registry import CharacterRegistry
 from pipeline.prompt_adapter import (
     detect_shot_type,
+    normalize_shot_type,
     filter_character_description,
     filter_monsters_for_shot,
     filter_characters_for_shot,
+    get_monster_suffix,
+    resolve_conflicts,
+    CONTROLLED_SHOT_TYPES,
 )
+from pipeline.prompt_validator import (
+    PromptValidationError,
+    CharacterDescriptionMissingError,
+    CharacterPrefixError,
+    ConflictError,
+    ArtisticInjectionError,
+    run_all_validations,
+    validate_character_coverage,
+    validate_no_character_prefix,
+)
+from pipeline.prompt_adapter import SHOT_TYPE_NORMALIZE as _STN
 
-# Стили загружаются ТОЛЬКО из stylesheet.md через style_loader в server.py.
-# styles_registry.json больше не используется.
+SHOT_TYPE_NORMALIZE = _STN
 
 print("\033[36m    [!] prompt_builder init...\033[0m")
 
+
 class SceneTemplateRegistry:
-    """Реестр шаблонов сцен из scene_templates.json."""
+    """Scene template registry from scene_templates.json."""
 
     def __init__(self, base_dir: str):
         rules_dir = os.path.normpath(os.path.join(base_dir, "prompts"))
@@ -39,33 +65,102 @@ class SceneTemplateRegistry:
 
     def _load(self):
         if not os.path.exists(self.templates_path):
-            print(f"[-] Файл шаблонов сцен не найден: {self.templates_path}")
+            print(f"[-] Scene template file not found: {self.templates_path}")
             return
         try:
             with open(self.templates_path, "r", encoding="utf-8") as f:
                 data = json.load(f)
             self._templates = data.get("templates", {})
-            print(f"[+] Загружено шаблонов сцен: {len(self._templates)}")
+            print(f"[+] Loaded scene templates: {len(self._templates)}")
         except Exception as e:
-            print(f"[-] Ошибка загрузки шаблонов сцен: {e}")
+            print(f"[-] Error loading scene templates: {e}")
 
     def get_template(self, template_key: str) -> Optional[dict]:
-        """Возвращает шаблон по ключу."""
+        """Return template by key."""
         return self._templates.get(template_key.lower())
 
     def get_default_template(self) -> dict:
-        """Возвращает шаблон по умолчанию."""
+        """Return default template."""
         return self._templates.get("default", {})
 
 
+# ---------- Prompt Block Assembly ----------
+
+
+def _extract_composition_from_reusable(rp: str) -> str:
+    """Extract [Composition] section from reusable_prompt."""
+    match = re.search(r'\[Composition\]:\s*(.*?)(?=\n\[|\Z)', rp, re.DOTALL | re.IGNORECASE)
+    if match:
+        return match.group(1).strip()
+    return ""
+
+
+def _extract_lighting_from_reusable(rp: str) -> list[str]:
+    """Extract lighting info from reusable_prompt."""
+    lighting_values = []
+    # Check [Lighting] section
+    match = re.search(r'\[Lighting\]:\s*(.*?)(?=\n\[|\Z)', rp, re.DOTALL | re.IGNORECASE)
+    if match:
+        text = match.group(1).strip()
+        # Split by common delimiters
+        lighting_values.extend(re.split(r'[,\n]+', text))
+
+    # Also check cinematic_description for lighting keywords
+    return [l.strip() for l in lighting_values if l.strip()]
+
+
+def _extract_camera_from_reusable(rp: str) -> list[str]:
+    """Extract camera info from reusable_prompt (angle, framing)."""
+    camera_values = []
+    # Check [Camera] section
+    match = re.search(r'\[Camera\]:\s*(.*?)(?=\n\[|\Z)', rp, re.DOTALL | re.IGNORECASE)
+    if match:
+        text = match.group(1).strip()
+        camera_values.extend(re.split(r'[,\n]+', text))
+    return [c.strip() for c in camera_values if c.strip()]
+
+
+def _extract_shot_types_from_text(text: str) -> list[str]:
+    """Extract all shot type mentions from text.
+
+    Checks against controlled vocabulary and normalized forms.
+    """
+    found = []
+    text_lower = text.lower()
+    for raw, canonical in SHOT_TYPE_NORMALIZE.items():
+        if raw in text_lower:
+            found.append(canonical)
+    return found
+
+
+def _format_character_block(char_name: str, description: str) -> str:
+    """Format a single character definition block.
+
+    Uses: 'Character name: description'
+    Never uses 'character: NAME' format.
+    """
+    return f"{char_name}: {description}"
+
+
+def _format_monster_block(monster_name: str, description: str) -> str:
+    """Format a monster definition block with optional suffix."""
+    suffix = get_monster_suffix(monster_name)
+    if suffix:
+        return f"{monster_name}: {description}. {suffix}"
+    return f"{monster_name}: {description}"
+
+
 class PromptBuilder:
-    """Сборщик финальных промптов для ComfyUI."""
+    """Structured prompt assembler for Flux2 Klein.
+
+    Builds prompts from 7 independent blocks with validation layer.
+    """
 
     def __init__(self, base_dir: str, config: Optional[dict] = None):
         """
         Args:
-            base_dir: Базовая директория проекта (AI_Film_Factory_Sandbox).
-            config: Конфигурация проекта.
+            base_dir: Project root directory (AI_Film_Factory_Sandbox).
+            config: Project configuration.
         """
         self.base_dir = base_dir
         self.config = config or {}
@@ -79,128 +174,219 @@ class PromptBuilder:
         scene_type: Optional[str] = None,
         screenplay_characters: Optional[list[str]] = None,
         screenplay_monsters: Optional[list[str]] = None,
+        style_block: Optional[str] = None,
     ) -> str:
-        """Собирает финальный промпт из структурированных данных кадра.
+        """Build final structured prompt from shot data.
 
         Args:
-            shot_data: Данные кадра из DirectorAgent:
-                - cinematic_description: описание действия
-                - main_characters: список имён персонажей
-                - reusable_prompt: сырой промпт с секциями
-                - location: локация
-            style_key: Ключ стиля (например, "lineart").
-            scene_type: Тип сцены (например, "action", "dialogue").
-            screenplay_characters: Все персонажи сценария (для фильтрации «призраков»).
-            screenplay_monsters: Монстры сценария (для фильтрации гибридов).
+            shot_data: Shot data from DirectorAgent:
+                - cinematic_description or description: scene action
+                - main_characters or characters: list of character names
+                - reusable_prompt: raw prompt with sections
+                - location: location name
+                - enemies: list of enemy names
+            style_key: Style key (deprecated, use style_block).
+            scene_type: Scene type (action, dialogue, etc.).
+            screenplay_characters: All screenplay characters (for ghost filtering).
+            screenplay_monsters: All screenplay monsters (for hybrid filtering).
+            style_block: Visual style block from stylesheet.md.
 
         Returns:
-            Готовый промпт для отправки в ComfyUI.
+            Structured prompt with [Block Name]: sections.
+
+        Raises:
+            PromptValidationError: If validation fails.
         """
         parts = []
 
-        # 1. Извлекаем cinematic description (основное действие)
+        # Get shot ID for error context
+        shot_id = shot_data.get("shot_id", "?")
+
+        # ======== EXTRACT DATA ========
+
+        # 1. Scene Action (cinematic_description)
         cinematic = shot_data.get("cinematic_description", "") or shot_data.get("description", "")
         if cinematic and cinematic.strip() not in ["...", "...", ""]:
-            parts.append(cinematic)
+            parts.append(("[Scene Action]:\n" + cinematic.strip()))
 
-        # 2. Парсим reusable_prompt для извлечения секций
+        # 2. Parse reusable_prompt for sections
         rp = shot_data.get("reusable_prompt", "")
         parsed_sections = self._parse_reusable_prompt(rp)
 
-        # 3. Определяем тип плана (shot_type) для фильтрации описаний
-        composition_text = parsed_sections.get("composition", "")
-        shot_type = detect_shot_type(
-            cinematic_description=cinematic,
-            composition=composition_text,
-            composition_from_reusable=rp,
-        )
-
-        # 4. Добавляем описания персонажей (с фильтрацией по плану камеры)
+        # 3. Characters
         characters = shot_data.get("main_characters", [])
         if not characters and "subject" in parsed_sections:
-            characters = self._extract_names_from_section(
-                parsed_sections["subject"]
-            )
+            characters = self._extract_names_from_section(parsed_sections["subject"])
 
-        # Фильтрация «призрачных» персонажей
+        # Filter ghosts
         if screenplay_characters and characters:
             characters = filter_characters_for_shot(characters, screenplay_characters)
 
-        character_descriptions = []
+        # Build character definitions block
+        # Track all found descriptions for validation
+        found_descriptions: dict[str, Optional[str]] = {}
+        character_lines = []
+        monster_lines = []
+
         for char_name in characters:
-            # get_description пробует и character, и monster registry
             desc = self.character_registry.get_description(char_name)
+            found_descriptions[char_name] = desc  # None if not found
+
             if desc:
-                # Адаптивная фильтрация по плану камеры
+                # Adaptive filtering by shot type
+                composition_text = parsed_sections.get("composition", "")
+                shot_type = detect_shot_type(
+                    cinematic_description=cinematic,
+                    composition=composition_text,
+                    composition_from_reusable=rp,
+                )
                 filtered_desc = filter_character_description(desc, shot_type)
-                if filtered_desc:
-                    character_descriptions.append(filtered_desc)
+                # Use controlled shot type in output
+                controlled_shot = normalize_shot_type(shot_type) or "Full body shot"
+                character_lines.append(_format_character_block(char_name, filtered_desc or desc))
             else:
-                character_descriptions.append(f"character: {char_name}")
+                # This will be caught by validation below
+                character_lines.append(f"character: {char_name}")
 
-        if character_descriptions:
-            parts.append(". ".join(character_descriptions))
-
-        # 5. Монстры — ТОЛЬКО если явно указаны в shot_data["enemies"]
-        # Убран агрессивный авто-поиск монстров по ключевым словам
+        # 4. Enemies / monsters
         enemies = shot_data.get("enemies", [])
         if not enemies and "enemies" in parsed_sections:
             enemies = self._extract_names_from_section(parsed_sections["enemies"])
 
-        # Фильтрация монстров: убираем тех, кого нет в сценарии
         if enemies and screenplay_monsters is not None:
             enemies = filter_monsters_for_shot(enemies, screenplay_characters or [], screenplay_monsters)
 
-        monster_descriptions = []
         for monster_name in enemies:
             desc = self.character_registry.get_monster_description(monster_name)
             if desc:
-                monster_descriptions.append(desc)
+                monster_lines.append(_format_monster_block(monster_name, desc))
             else:
-                monster_descriptions.append(f"monster: {monster_name}")
+                monster_lines.append(f"character: {monster_name}")
 
-        if monster_descriptions:
-            parts.append(". ".join(monster_descriptions))
+        all_character_lines = character_lines + monster_lines
+        if all_character_lines:
+            parts.append("[Character Definitions]:\n" + "\n".join(all_character_lines))
 
-        # 6. Добавляем шаблон сцены
-        if not scene_type:
-            scene_type = self._detect_scene_type(shot_data, parsed_sections)
-        scene_template = self.scene_registry.get_template(scene_type)
-        if scene_template:
-            composition_hints = scene_template.get("composition_hints", [])
-            lighting_hints = scene_template.get("lighting_hints", [])
-            if composition_hints:
-                parts.append(", ".join(composition_hints))
-            if lighting_hints:
-                parts.append(", ".join(lighting_hints))
+        # 5. Composition
+        composition_text = parsed_sections.get("composition", "")
+        if composition_text:
+            parts.append("[Composition]:\n" + composition_text)
 
-        # 7. Добавляем локацию
+        # 6. Camera — detect shot type and use controlled vocabulary
+        # Collect shot type candidates
+        shot_type_candidates: list[str] = []
+        detected = detect_shot_type(
+            cinematic_description=cinematic,
+            composition=composition_text,
+            composition_from_reusable=rp,
+        )
+        controlled_detected = normalize_shot_type(detected)
+        if controlled_detected:
+            shot_type_candidates.append(controlled_detected)
+
+        # Also check for explicit shot types in reusable_prompt and composition
+        explicit_shot_types = _extract_shot_types_from_text(
+            f"{cinematic} {composition_text} {rp}"
+        )
+        shot_type_candidates.extend(explicit_shot_types)
+
+        # Resolve conflicts: if multiple shot types, keep first
+        resolved_shot_type = resolve_conflicts("shot_type", shot_type_candidates)
+        if not resolved_shot_type:
+            resolved_shot_type = "Full body shot"
+
+        # Collect camera info
+        camera_values = _extract_camera_from_reusable(rp)
+        # Also check cinematic description for camera keywords
+        camera_keywords = ["eye level", "low angle", "high angle", "top down",
+                           "bird's eye", "dutch angle", "overhead", "canted"]
+        for kw in camera_keywords:
+            if kw in cinematic.lower() or kw in composition_text.lower():
+                camera_values.append(kw)
+
+        resolved_camera = resolve_conflicts("camera", camera_values)
+
+        camera_lines = [resolved_shot_type]
+        if resolved_camera:
+            camera_lines.append(resolved_camera)
+        parts.append("[Camera]:\n" + "\n".join(camera_lines))
+
+        # 7. Location
         location = shot_data.get("location", "")
         if not location and "composition" in parsed_sections:
             location = self._extract_location(parsed_sections["composition"])
-
         if location:
-            parts.append(f"location: {location}")
+            parts.append("[Location]:\n" + f"location: {location}")
 
-        # 8. Собираем финальный промпт
-        final_prompt = ". ".join(filter(None, parts))
+        # 8. Style
+        if style_block:
+            parts.append("[Style]:\n" + style_block)
 
-        # Очищаем от лишних пробелов и повторяющихся точек
-        final_prompt = re.sub(r"\.+", ".", final_prompt)
-        final_prompt = re.sub(r"\s+", " ", final_prompt).strip()
+        # 9. Lighting — collect and resolve conflicts
+        lighting_values = _extract_lighting_from_reusable(rp)
+        # Also check cinematic_description for lighting keywords
+        lighting_keywords = [
+            "harsh daylight", "soft light", "neon glow", "dark", "dim",
+            "moody", "high contrast", "low light", "backlit", "silhouette",
+            "ambient", "dramatic", "shadow", "bright", "overcast",
+        ]
+        for kw in lighting_keywords:
+            if kw in cinematic.lower() or kw in composition_text.lower():
+                lighting_values.append(kw)
+
+        resolved_lighting = resolve_conflicts("lighting", lighting_values)
+        if resolved_lighting:
+            parts.append("[Lighting]:\n" + resolved_lighting)
+
+        # ======== ASSEMBLE FINAL PROMPT ========
+        final_prompt = "\n\n".join(parts)
+
+        # Clean up: remove empty parts, normalize whitespace
+        final_prompt = re.sub(r"\n{3,}", "\n\n", final_prompt)
+        final_prompt = final_prompt.strip()
+
+        # ======== VALIDATION ========
+        # 1. Character coverage
+        coverage_errors = validate_character_coverage(
+            characters, found_descriptions, shot_id
+        )
+        if coverage_errors:
+            # Raise the first error
+            raise coverage_errors[0]
+
+        # 2. No 'character:' prefix in final output
+        prefix_errors = validate_no_character_prefix(final_prompt, shot_id)
+        if prefix_errors:
+            # We found 'character:' even after our attempt to avoid it
+            # This is a fallback that shouldn't happen with new code, but validate anyway
+            raise prefix_errors[0]
+
+        # 3. Full validation suite
+        validation_errors = run_all_validations(
+            prompt_text=final_prompt,
+            characters_in_shot=characters,
+            found_descriptions=found_descriptions,
+            shot_types_found=shot_type_candidates,
+            lighting_values=lighting_values,
+            camera_values=camera_values,
+            shot_id=shot_id,
+        )
+        if validation_errors:
+            # Raise the first critical error
+            raise validation_errors[0]
 
         return final_prompt
 
     def build_negative_prompt(
         self, style_key: Optional[str] = None
     ) -> str:
-        """Возвращает пустой негативный промпт (для FLUX2 не нужен)."""
+        """Return empty negative prompt (FLUX2 doesn't need one)."""
         return ""
 
     def get_reference_images(
         self, characters: list[str], max_images: int = 7
     ) -> list[str]:
-        """Возвращает пути к референсным изображениям персонажей."""
+        """Return paths to reference images for characters."""
         images = []
         for char_name in characters:
             if len(images) >= max_images:
@@ -211,7 +397,7 @@ class PromptBuilder:
         return images
 
     def _parse_reusable_prompt(self, rp: str) -> dict[str, str]:
-        """Парсит reusable_prompt на секции."""
+        """Parse reusable_prompt into sections."""
         sections = {}
         pattern = r"\[([^\]]+)\]:\s*(.*?)(?=\n\[|$)"
         matches = re.findall(pattern, rp, re.DOTALL | re.IGNORECASE)
@@ -220,14 +406,14 @@ class PromptBuilder:
         return sections
 
     def _extract_names_from_section(self, section_text: str) -> list[str]:
-        """Извлекает имена персонажей из секции."""
+        """Extract character names from a section."""
         if not section_text:
             return []
         names = re.split(r"[,\s]+(?:and|и)\s*|[,\s]+", section_text)
         return [n.strip() for n in names if n.strip()]
 
     def _extract_location(self, composition_text: str) -> str:
-        """Извлекает локацию из текста композиции."""
+        """Extract location from composition text."""
         location_match = re.search(
             r"(?:location:?\s*|in\s+|at\s+)([a-zA-Z\s,]+?)(?:\.|$)",
             composition_text,
@@ -240,7 +426,7 @@ class PromptBuilder:
     def _detect_scene_type(
         self, shot_data: dict, parsed_sections: dict
     ) -> str:
-        """Определяет тип сцены по данным кадра."""
+        """Detect scene type from shot data."""
         cinematic = (shot_data.get("cinematic_description", "") or shot_data.get("description", "")).lower()
         composition = parsed_sections.get("composition", "").lower()
         text = f"{cinematic} {composition}"

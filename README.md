@@ -8,80 +8,133 @@
 
 AI Film Factory Sandbox is an AI-powered tool for automatically generating comics and script materials. The project enables creating visual elements for stories using neural networks and specialized algorithms.
 
-## Project Structure (after refactoring 06.2026)
+## Quick Start
+
+1. Prepare a script draft in Markdown format (see `drafts/`)
+2. Define characters and their descriptions in `database/characters/`
+3. Run the full pipeline:
+   ```bash
+   python pipeline/server.py --stage all
+   ```
+4. Results are saved to `storyboard/shots/{episode}/`
+
+## CLI Commands
+
+### Full Pipeline
+
+```bash
+# Run all 4 stages (default)
+python pipeline/server.py --stage all
+
+# Run stages 1-3 only (pause for editor review)
+python pipeline/server.py --stage 1-3
+
+# Resume rendering after review
+python pipeline/server.py --stage 4
+
+# Skip review, render immediately
+python pipeline/server.py --stage 4 --no-pause
+
+# Run a specific stage
+python pipeline/server.py --stage 1    # Analysis only
+python pipeline/server.py --stage 2    # Detail only
+python pipeline/server.py --stage 3    # Prompt only
+python pipeline/server.py --stage 4    # Render only
+```
+
+### Shortcuts
+
+```bash
+# Render only (alias for --stage 4 --no-pause)
+python pipeline/server.py --comfy
+
+# Use a specific draft file
+python pipeline/server.py --stage all --draft my_scenario.md
+```
+
+### Shot Management
+
+```bash
+# Health check: verify analysis consistency with shots on disk
+python pipeline/server.py --checkhealth
+python pipeline/server.py --checkhealth --episode epizod_1
+
+# Checkup: scan shots by status, auto-rebuild/regenerate as needed
+python pipeline/server.py --checkup
+python pipeline/server.py --checkup --episode epizod_1
+```
+
+### Episode Bootstrap
+
+```bash
+# Create .json shot files from analysis
+python scripts/init_episode_shots.py
+python scripts/init_episode_shots.py --draft ideas_test
+python scripts/init_episode_shots.py --status rebuild  # Mark all as needing rebuild
+```
+
+## Shot Status Model
+
+Each shot has a `status` field:
+
+| Status | Meaning |
+|--------|---------|
+| `complete` | Shot is fully done (prompt + image) |
+| `rebuild` | Needs prompt regeneration only |
+| `regenerate` | Needs image regeneration only |
+| `recreate` | Needs full rebuild (prompt + image) |
+
+## Project Structure
 
 ```
 AI_Film_Factory_Sandbox/
-├── drafts/              # Script drafts
-├── database/            # Characters and locations database
-│   ├── characters/      #   character descriptions, sheets, attachments
-│   └── locations/       #   location images
-├── shots/               # Generated shots (output)
-├── storyboards/         # Storyboards in Obsidian Canvas format
-├── prompts/             # Prompt rules and templates for generation
-│   ├── model_guides/    #   model-specific rules (FLUX, RealVisXL)
-│   ├── styles/          #   style registries
-│   └── templates/       #   scene templates
-├── pipeline/            # Main application code
-│   ├── server.py        # Main server to launch pipeline
-│   ├── comfy_client.py  # Client for ComfyUI
-│   ├── lm_studio_client.py # Client for LM Studio
-│   ├── director_agent.py# Director agent for script analysis
-│   ├── prompt_builder.py# Final prompt assembler
-│   ├── character_registry.py # Character registry
-│   ├── reference_manager.py  # Reference manager
-│   └── ...              # Other components
-├── tests/               # All tests
-├── templates/           # Workflow templates
-├── config/              # Configuration files
-├── skills/              # Skills and system prompts
-│   ├── agents/          #   agent system prompts (director, writer)
-│   ├── models/          #   model-specific skills
-│   └── shared/          #   shared rules
-├── docs/                # Documentation
-├── scripts/             # Utility scripts
-├── static/              # Static files
-└── PROJECT_MATRIX.md    # Description of project structure and key modules
+├── drafts/                     # Script drafts (.md)
+├── database/                   # Character/location database
+├── storyboard/                 # Shot output
+│   └── shots/                  #   .json (canonical) + .md (Obsidian cards)
+├── storyboards/                # Obsidian .canvas files
+├── prompts/                    # Prompt rules & templates
+├── pipeline/                   # Core code
+│   ├── server.py               #   CLI orchestrator
+│   ├── shot_serializer.py      #   JSON read/write + ShotStatus
+│   ├── shot_manager.py         #   rebuild/regenerate/recreate/checkup
+│   ├── prompt_builder.py       #   7-block prompt assembler
+│   ├── prompt_validator.py     #   Validation layer
+│   ├── prompt_adapter.py       #   Controlled vocabulary
+│   ├── comfy_client.py         #   ComfyUI client + retry
+│   ├── stages/                 #   Pipeline stages 1-4
+│   └── ...
+├── scripts/                    # Utility scripts
+│   └── init_episode_shots.py   #   Bootstrap .json from analysis
+├── tests/                      # Tests (9 tests)
+├── skills/                     # Agent/model system prompts
+├── config/                     # Configuration
+├── docs/                       # Documentation
+└── PROJECT_MATRIX.md           # Full project reference
 ```
 
 ## Key Features
 
-- **Automatic script analysis** - Uses LLM to analyze text and create storyboard
-- **Image generation** - Creating shots using neural network models (ComfyUI)
-- **Character management** - Character card system with descriptions and visual examples
-- **Image styling** - Applying style rules for consistent visual style
-- **VRAM management** - Automatic GPU memory management for neural networks
-
-## How to Use
-
-1. Prepare a script draft in Markdown format (see `drafts/`)
-2. Define characters and their descriptions in `database/characters/`
-3. Start the server: `python pipeline/server.py`
-4. Call the pipeline with your desired draft
-5. Results will be saved to corresponding folders
+- **Automatic script analysis** — LLM-powered scenario breakdown into shots
+- **7-block prompt architecture** — Scene, Characters, Composition, Camera, Location, Style, Lighting
+- **Validation layer** — Character coverage, no mixed languages, controlled vocabulary
+- **Image generation** — ComfyUI with WebSocket timeout + retry (3 attempts, exponential backoff)
+- **Shot status management** — rebuild/regenerate/recreate individual shots
+- **Editor review** — Pause before render, approve in Obsidian, resume
+- **VRAM management** — Automatic GPU memory cleanup between shots
 
 ## System Requirements
 
 - Python 3.8+
 - ComfyUI (for image generation)
 - LM Studio (for working with LLMs)
-- CUDA-compatible GPU (recommended for better performance)
-
-## Architecture
-
-The project consists of several interacting components:
-
-1. **DirectorAgent** - Analyzes script and creates generation plan
-2. **ReferenceManager** - Manages references to characters and their descriptions  
-3. **ComfyUIClient** - Handles image generation through ComfyUI
-4. **LMStudioClient** - Works with LLM neural networks via LM Studio API
-5. **PromptBuilder** - Builds prompts for generation based on rules
+- CUDA-compatible GPU (recommended)
 
 ## Related Files
 
-- `PROJECT_MATRIX.md` - Description of project structure and key modules
-- `config/config.json` - Application configuration 
-- `config/project_config.json` - Project settings
+- `PROJECT_MATRIX.md` — Full project reference (modules, architecture, CLI)
+- `config/config.json` — Pipeline configuration
+- `ToDo.md` — Task tracker
 
 ## License
 

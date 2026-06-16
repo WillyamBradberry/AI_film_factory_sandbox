@@ -45,7 +45,7 @@ def run_stage_detail(
 
     # Save full analysis
     analysis_filename = draft_name_to_analysis_filename(draft_filename)
-    analysis_path = os.path.join(base_dir, "shots", analysis_filename)
+    analysis_path = os.path.join(base_dir, "storyboard", "shots", analysis_filename)
     save_full_analysis_md(shots_list, analysis_path)
 
     print(f"[+] STAGE 2: Анализ сохранён: {analysis_path}")

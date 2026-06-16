@@ -6,7 +6,7 @@ import subprocess
 import urllib.request
 import urllib.parse
 import websocket
-from typing import Optional
+from typing import Optional, Any
 
 
 class ComfyUIClient:
@@ -44,6 +44,7 @@ class ComfyUIClient:
         scene_type: Optional[str] = None,
         screenplay_characters: Optional[list[str]] = None,
         screenplay_monsters: Optional[list[str]] = None,
+        style_block: Optional[str] = None,
     ) -> str:
         """Собирает финальный промпт из данных кадра через PromptBuilder.
 
@@ -55,9 +56,13 @@ class ComfyUIClient:
             scene_type: Тип сцены (опционально).
             screenplay_characters: Все персонажи сценария (для фильтрации «призраков»).
             screenplay_monsters: Монстры сценария (для фильтрации гибридов).
+            style_block: Блок визуального стиля из stylesheet.md.
 
         Returns:
             Готовый промпт для ComfyUI.
+
+        Raises:
+            PromptValidationError: Если валидация промпта не пройдена.
         """
         self._ensure_prompt_builder(base_dir, config)
         if self._prompt_builder:
@@ -65,6 +70,7 @@ class ComfyUIClient:
                 shot_data, style_key, scene_type,
                 screenplay_characters=screenplay_characters,
                 screenplay_monsters=screenplay_monsters,
+                style_block=style_block,
             )
 
         # Fallback: если PromptBuilder недоступен, используем старый метод
@@ -361,7 +367,16 @@ class ComfyUIClient:
         }
         return workflow
 
-    def generate_image(self, prompt, shot_id, output_path, model_name="flux-2-klein-9b-fp8.safetensors", style_block=None):
+    def generate_image(
+        self,
+        prompt,
+        shot_id,
+        output_path,
+        model_name="flux-2-klein-9b-fp8.safetensors",
+        style_block=None,
+        max_retries: int = 3,
+        ws_timeout: int = 600,
+    ) -> dict[str, Any]:
         """Отправляет FLUX2 граф в ComfyUI, ждет завершения по WebSocket и сохраняет файл.
 
         Args:
@@ -370,7 +385,13 @@ class ComfyUIClient:
             output_path: Путь для сохранения PNG
             model_name: Имя модели UNET
             style_block: Блок визуального стиля из stylesheet.md (или None для дефолтного)
+            max_retries: Максимальное количество попыток при transient ошибках.
+            ws_timeout: Таймаут WebSocket ожидания в секундах.
+
+        Returns:
+            dict с ключами: success (bool), error (str|None), attempts (int)
         """
+        import random
 
         # FLUX2 не требует негативного промпта — используем пустую строку
         negative = ""
@@ -382,69 +403,138 @@ class ComfyUIClient:
             # Fallback: просто промпт без стиля
             full_positive = prompt
 
-        import random
         seed = random.randint(1, 1000000000)
 
         wf = self.build_flux2_workflow(full_positive, negative, model_name, seed=seed)
 
         ws_url = self._build_ws_url(f"/ws?clientId={self.client_id}")
 
-        try:
-            ws = websocket.WebSocket()
-            ws.connect(ws_url)
-
-            # Отправляем задачу в очередь
-            p = {"prompt": wf, "client_id": self.client_id}
-            data = json.dumps(p).encode('utf-8')
-            req = urllib.request.Request(self._build_http_url("/prompt"), data=data, headers={'Content-Type': 'application/json'})
-
+        last_error = None
+        for attempt in range(1, max_retries + 1):
+            ws = None
             try:
-                with urllib.request.urlopen(req) as response:
+                ws = websocket.WebSocket()
+                ws.settimeout(10)
+                ws.connect(ws_url)
+
+                # Отправляем задачу в очередь
+                p = {"prompt": wf, "client_id": self.client_id}
+                data = json.dumps(p).encode('utf-8')
+                req = urllib.request.Request(
+                    self._build_http_url("/prompt"),
+                    data=data,
+                    headers={'Content-Type': 'application/json'},
+                )
+
+                with urllib.request.urlopen(req, timeout=30) as response:
                     resp_json = json.loads(response.read().decode('utf-8'))
                     prompt_id = resp_json['prompt_id']
-            except urllib.error.HTTPError as http_e:
-                print(f"[-] Ошибка API ComfyUI: {http_e.code} {http_e.reason}")
-                print(f"Ответ сервера: {http_e.read().decode('utf-8')}")
+
+                print(f"[ComfyUI] Кадр {shot_id} отправлен (попытка {attempt}/{max_retries}). Ожидание генерации...")
+
+                # Слушаем WebSocket с таймаутом
+                ws.settimeout(ws_timeout)
+                start_wait = time.time()
+                while True:
+                    if time.time() - start_wait > ws_timeout:
+                        raise TimeoutError(
+                            f"WebSocket timeout after {ws_timeout}s waiting for prompt {prompt_id}"
+                        )
+                    out = ws.recv()
+                    if isinstance(out, str):
+                        message = json.loads(out)
+                        if message['type'] == 'executing':
+                            msg_data = message['data']
+                            if msg_data['node'] is None and msg_data['prompt_id'] == prompt_id:
+                                break  # Генерация завершена!
+                    else:
+                        continue
                 ws.close()
-                return False
+                ws = None
 
-            print(f"[ComfyUI] Кадр {shot_id} успешно отправлен в очередь. Ждем генерацию...")
+                # Забираем готовую картинку из истории
+                with urllib.request.urlopen(
+                    self._build_http_url(f"/history/{prompt_id}"), timeout=30
+                ) as response:
+                    history = json.loads(response.read().decode('utf-8'))
 
-            # Слушаем WebSocket, пока задача не выполнена
-            while True:
-                out = ws.recv()
-                if isinstance(out, str):
-                    message = json.loads(out)
-                    if message['type'] == 'executing':
-                        data = message['data']
-                        if data['node'] is None and data['prompt_id'] == prompt_id:
-                            break  # Генерация завершена!
-                else:
-                    continue
-            ws.close()
+                node_output = history[prompt_id]['outputs']['17']
+                if 'images' in node_output:
+                    image_info = node_output['images'][0]
+                    filename = image_info['filename']
+                    subfolder = image_info['subfolder']
+                    folder_type = image_info['type']
 
-            # Забираем готовую картинку из истории
-            with urllib.request.urlopen(self._build_http_url(f"/history/{prompt_id}")) as response:
-                history = json.loads(response.read().decode('utf-8'))
+                    img_url = self._build_http_url(
+                        f"/view?filename={filename}&subfolder={subfolder}&type={folder_type}"
+                    )
+                    with urllib.request.urlopen(img_url, timeout=60) as img_response:
+                        with open(output_path, "wb") as f:
+                            f.write(img_response.read())
+                    print(f"[+] [Графика] Кадр {shot_id} успешно сохранен: {output_path}")
+                    return {"success": True, "error": None, "attempts": attempt}
 
-            node_output = history[prompt_id]['outputs']['17']
-            if 'images' in node_output:
-                image_info = node_output['images'][0]
-                filename = image_info['filename']
-                subfolder = image_info['subfolder']
-                folder_type = image_info['type']
+            except (
+                ConnectionRefusedError,
+                ConnectionResetError,
+                TimeoutError,
+                websocket.WebSocketTimeoutException,
+                websocket.WebSocketConnectionClosedException,
+                urllib.error.URLError,
+            ) as e:
+                last_error = str(e)
+                print(f"[-] [ComfyUI] Кадр {shot_id}: попытка {attempt}/{max_retries} не удалась: {e}")
+                if ws:
+                    try:
+                        ws.close()
+                    except Exception:
+                        pass
+                # Exponential backoff: 5s, 10s, 20s
+                if attempt < max_retries:
+                    backoff = 5 * (2 ** (attempt - 1))
+                    print(f"    Ожидание {backoff}с перед следующей попыткой...")
+                    time.sleep(backoff)
+                continue
 
-                img_url = self._build_http_url(f"/view?filename={filename}&subfolder={subfolder}&type={folder_type}")
+            except urllib.error.HTTPError as http_e:
+                body = ""
+                try:
+                    body = http_e.read().decode('utf-8', errors='replace')
+                except Exception:
+                    pass
+                last_error = f"HTTP {http_e.code} {http_e.reason}: {body[:200]}"
+                print(f"[-] [ComfyUI] API ошибка: {http_e.code} {http_e.reason}")
+                print(f"    Ответ сервера: {body[:300]}")
+                if ws:
+                    try:
+                        ws.close()
+                    except Exception:
+                        pass
+                # HTTP 4xx (кроме 429) — не retry
+                if 400 <= http_e.code < 500 and http_e.code != 429:
+                    return {"success": False, "error": last_error, "attempts": attempt}
+                # HTTP 5xx и 429 — retry
+                if attempt < max_retries:
+                    backoff = 5 * (2 ** (attempt - 1))
+                    time.sleep(backoff)
+                continue
 
-                with urllib.request.urlopen(img_url) as img_response:
-                    with open(output_path, "wb") as f:
-                        f.write(img_response.read())
-                print(f"[+] [Графика] Кадр {shot_id} успешно сохранен: {output_path}")
-                return True
+            except Exception as e:
+                last_error = str(e)
+                print(f"[-] [ComfyUI] Кадр {shot_id}: непредвиденная ошибка (попытка {attempt}): {e}")
+                if ws:
+                    try:
+                        ws.close()
+                    except Exception:
+                        pass
+                if attempt < max_retries:
+                    backoff = 5 * (2 ** (attempt - 1))
+                    time.sleep(backoff)
+                continue
 
-        except Exception as e:
-            print(f"[-] Критическая ошибка в клиенте ComfyUI: {e}")
-            return False
+        # Все попытки исчерпаны
+        print(f"[-] [ComfyUI] Кадр {shot_id}: все {max_retries} попыток исчерпаны. Последняя ошибка: {last_error}")
+        return {"success": False, "error": last_error, "attempts": max_retries}
 
     @staticmethod
     def load_workflow_from_file(workflow_path: str) -> dict | None:

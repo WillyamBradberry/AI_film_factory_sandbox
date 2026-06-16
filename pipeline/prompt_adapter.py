@@ -1,75 +1,229 @@
 """
-prompt_adapter.py — Адаптивная фильтрация описаний персонажей по плану камеры.
+prompt_adapter.py — Prompt adaptation utilities for PromptBuilder.
 
-Задачи:
-1. Определяет тип плана (shot_type) по тексту cinematic_description/composition.
-2. Фильтрует описание персонажа: оставляет только видимые части тела.
-3. Фильтрует монстров: убирает, если они не указаны в сценарии.
-4. Убирает «призрачных» персонажей, которых нет в списке сценария.
+Tasks:
+1. Define controlled shot type vocabulary (from ToDo.md).
+2. Resolve conflicts: if multiple values for one category, keep only one.
+3. Filter character descriptions by shot type.
+4. Inject monster suffix for canine monsters.
+5. Filter monsters and ghosts.
 """
 
 import re
 from typing import Optional
 
 
-# Маппинг shot_type → список частей тела, которые должны описываться
-SHOT_TYPE_VISIBLE_PARTS: dict[str, list[str]] = {
-    "extreme_close_up": [
-        "head", "face", "eyes", "hair", "forehead", "eyebrows",
+# ---------- Controlled Shot Type Vocabulary (ToDo.md §Shot Type Rules) ----------
+
+CONTROLLED_SHOT_TYPES: list[str] = [
+    "Above the waist shot",
+    "Close-up",
+    "Medium close-up",
+    "Full body shot",
+    "Wide shot",
+]
+
+# Normalization map: generic/legacy → controlled vocabulary
+SHOT_TYPE_NORMALIZE: dict[str, str] = {
+    "above the waist shot": "Above the waist shot",
+    "above the waist": "Above the waist shot",
+    "waist up": "Above the waist shot",
+    "close-up": "Close-up",
+    "close up": "Close-up",
+    "cu": "Close-up",
+    "closeup": "Close-up",
+    "extreme close-up": "Close-up",
+    "extreme close up": "Close-up",
+    "medium close-up": "Medium close-up",
+    "medium close up": "Medium close-up",
+    "medium closeup": "Medium close-up",
+    "mcu": "Medium close-up",
+    "full body": "Full body shot",
+    "full body shot": "Full body shot",
+    "full-body": "Full body shot",
+    "full-length": "Full body shot",
+    "full length": "Full body shot",
+    "whole body": "Full body shot",
+    "full figure": "Full body shot",
+    "wide shot": "Wide shot",
+    "wide": "Wide shot",
+    "long shot": "Wide shot",
+    "establishing": "Wide shot",
+    "establishing wide": "Wide shot",
+    "panorama": "Wide shot",
+    "extreme wide": "Wide shot",
+    "extreme wide shot": "Wide shot",
+    # Generic/legacy that should be mapped
+    "medium shot": "Above the waist shot",
+    "ms": "Above the waist shot",
+    "american shot": "Above the waist shot",
+    "cowboy shot": "Above the waist shot",
+    "3/4 shot": "Above the waist shot",
+    "knee shot": "Above the waist shot",
+    "portrait": "Close-up",
+    "face shot": "Close-up",
+    "head and shoulders": "Close-up",
+    "bust shot": "Medium close-up",
+}
+
+
+def normalize_shot_type(raw: str) -> Optional[str]:
+    """Normalize a shot type string to controlled vocabulary.
+
+    Args:
+        raw: Raw shot type string (e.g., "medium shot", "close-up").
+
+    Returns:
+        Canonical form from CONTROLLED_SHOT_TYPES, or None if unrecognized.
+    """
+    normalized = raw.strip().lower().strip(".,;:!?")
+    return SHOT_TYPE_NORMALIZE.get(normalized)
+
+
+# ---------- Monster Suffix Rules (ToDo.md §Monster Rules) ----------
+
+MONSTER_TYPES: dict[str, str] = {
+    "hell-dog": "canine monster",
+    "hell_dog": "canine monster",
+    "hell dog": "canine monster",
+    "hell-dog-white-death": "canine monster",
+    "hellcat": "canine monster",
+    "hell-cat": "canine monster",
+    "hell cat": "canine monster",
+    "barghest": "canine monster",
+    "barghest-dog": "canine monster",
+    "hellhound": "canine monster",
+    "hell-hound": "canine monster",
+}
+
+MONSTER_SUFFIX: str = "quadrupedal, never humanoid, never anthropomorphic"
+
+
+def get_monster_suffix(entity_name: str) -> Optional[str]:
+    """Get the monster suffix for a given entity name.
+
+    For canine monsters, returns the suffix that ensures
+    the model doesn't generate human-animal hybrids.
+
+    Args:
+        entity_name: Name of the monster entity.
+
+    Returns:
+        Suffix string if entity is a known canine monster, else None.
+    """
+    normalized = entity_name.strip().lower()
+    monster_type = MONSTER_TYPES.get(normalized)
+    if monster_type == "canine monster":
+        return MONSTER_SUFFIX
+    return None
+
+
+# ---------- Conflict Resolution (ToDo.md §5) ----------
+
+def resolve_conflicts(category: str, values: list[str]) -> Optional[str]:
+    """Resolve conflicting values for a single category.
+
+    If multiple different values found, keep only the first one
+    (priority-based resolution) and log a warning.
+
+    Args:
+        category: Category name (lighting, camera, shot_size)
+        values: List of values found.
+
+    Returns:
+        Single value for the category, or None if no values.
+    """
+    if not values:
+        return None
+
+    # Deduplicate while preserving order
+    unique = list(dict.fromkeys(v.strip() for v in values if v.strip()))
+
+    if len(unique) > 1:
+        print(f"[~] Conflict resolved for '{category}': {unique} → '{unique[0]}'")
+        return unique[0]
+
+    return unique[0] if unique else None
+
+
+# ---------- Shot Type Detection (legacy, updated with controlled vocab) ----------
+
+SHOT_TYPE_KEYWORDS: dict[str, list[str]] = {
+    "Above the waist shot": [
+        "above the waist", "waist up", "medium shot", "american shot",
+        "knee shot", "3/4 shot", "cowboy shot", "ms",
     ],
-    "close_up": [
+    "Close-up": [
+        "close-up", "close up", "cu", "closeup", "portrait", "face shot",
+        "extreme close", "head and shoulders",
+    ],
+    "Medium close-up": [
+        "medium close", "mcu", "shoulders up", "chest up", "bust shot",
+    ],
+    "Full body shot": [
+        "full body", "full-length", "full length", "whole body",
+        "full figure", "standing", "feet to head",
+    ],
+    "Wide shot": [
+        "wide shot", "wide", "long shot", "establishing", "panorama",
+        "extreme wide", "full scene", "distant",
+    ],
+}
+
+
+def detect_shot_type(
+    cinematic_description: str = "",
+    composition: str = "",
+    composition_from_reusable: str = "",
+) -> str:
+    """Heuristically detect shot type from text fields.
+
+    Priority: explicit composition > cinematic_description > composition_from_reusable.
+
+    Returns:
+        One of CONTROLLED_SHOT_TYPES (default: "Full body shot").
+    """
+    text = " ".join(filter(None, [
+        composition or "",
+        cinematic_description or "",
+        composition_from_reusable or "",
+    ])).lower()
+
+    if not text.strip():
+        return "Full body shot"
+
+    # Check from most specific to least
+    for shot_type in [
+        "Above the waist shot",
+        "Medium close-up",
+        "Close-up",
+        "Full body shot",
+        "Wide shot",
+    ]:
+        keywords = SHOT_TYPE_KEYWORDS.get(shot_type, [])
+        for kw in keywords:
+            if kw in text:
+                return shot_type
+
+    return "Full body shot"
+
+
+# ---------- Character Description Filtering (by shot type / visible body parts) ----------
+
+SHOT_TYPE_VISIBLE_PARTS: dict[str, list[str]] = {
+    "Close-up": [
         "head", "face", "neck", "shoulders", "hair",
     ],
-    "medium_close_up": [
+    "Medium close-up": [
         "head", "face", "neck", "shoulders", "chest", "upper torso",
     ],
-    "medium_shot": [
+    "Above the waist shot": [
         "head", "face", "torso", "arms", "visible equipment",
     ],
-    "american_shot": [
-        "head", "face", "torso", "arms", "belt", "upper legs", "equipment",
-    ],
-    "full_body": [],  # пусто = всё тело, полное описание
-    "extreme_wide_shot": ["silhouette"],  # минимальное описание
-    "wide_shot": [],  # всё тело + окружение
+    "Full body shot": [],  # empty = full description
+    "Wide shot": ["silhouette"],  # minimal description
 }
 
-# Ключевые слова для эвристического определения shot_type
-SHOT_TYPE_KEYWORDS: dict[str, list[str]] = {
-    "extreme_close_up": [
-        "ecu", "extreme close", "eyes only", "face only", "extreme close-up",
-        "micro close", "just the eyes",
-    ],
-    "close_up": [
-        "close-up", "close up", "cu", "portrait", "face shot",
-        "head and shoulders", "bust shot",
-    ],
-    "medium_close_up": [
-        "medium close", "mcu", "shoulders up", "chest up",
-    ],
-    "medium_shot": [
-        "medium shot", "waist up", "ms", "from the waist",
-        "torso shot", "mid shot",
-    ],
-    "american_shot": [
-        "american shot", "knee shot", "3/4 shot", "cowboy shot",
-        "from the knees", "thigh up",
-    ],
-    "full_body": [
-        "full body", "full-length", "full length", "standing",
-        "full figure", "whole body", "feet to head",
-    ],
-    "extreme_wide_shot": [
-        "extreme wide", "ews", "tiny figure", "vast", "distant",
-        "establishing wide", "bird's eye",
-    ],
-    "wide_shot": [
-        "wide shot", "wide angle", "long shot", "ls",
-        "panorama", "establishing", "full scene",
-    ],
-}
-
-# Ключевые слова, описывающие части тела / одежду для фильтрации
 BODY_PART_KEYWORDS: dict[str, list[str]] = {
     "head": ["head", "skull", "scalp"],
     "face": ["face", "facial", "cheek", "jaw", "chin", "nose", "mouth", "lip"],
@@ -97,83 +251,45 @@ BODY_PART_KEYWORDS: dict[str, list[str]] = {
 }
 
 
-def detect_shot_type(
-    cinematic_description: str = "",
-    composition: str = "",
-    composition_from_reusable: str = "",
-) -> str:
-    """Эвристически определяет тип плана по текстовым полям кадра.
-
-    Приоритет: explicit composition > cinematic_description > composition_from_reusable.
-
-    Returns:
-        Один из ключей SHOT_TYPE_VISIBLE_PARTS (default: "full_body").
-    """
-    text = " ".join(filter(None, [
-        composition or "",
-        cinematic_description or "",
-        composition_from_reusable or "",
-    ])).lower()
-
-    if not text.strip():
-        return "full_body"
-
-    # Проверяем от коротких к более длинным (чтобы EWS не ловился на "wide")
-    # Сначала extreme variants
-    for shot_type in [
-        "extreme_close_up",
-        "medium_close_up",
-        "close_up",
-        "american_shot",
-        "medium_shot",
-        "extreme_wide_shot",
-        "full_body",
-        "wide_shot",
-    ]:
-        keywords = SHOT_TYPE_KEYWORDS.get(shot_type, [])
-        for kw in keywords:
-            if kw in text:
-                return shot_type
-
-    return "full_body"
-
-
 def filter_character_description(
     description: str,
     shot_type: str,
     visible_parts: Optional[list[str]] = None,
 ) -> str:
-    """Фильтрует описание персонажа, оставляя только видимые части тела.
+    """Filter character description to only visible body parts for the shot type.
 
-    Если visible_parts пустой — описание не фильтруется (full body).
-    Если shot_type = "extreme_wide_shot" — возвращает минимальное описание.
+    If visible_parts is empty, description is not filtered (full body).
+    If shot_type is "Wide shot", returns minimal silhouette description.
 
     Args:
-        description: Полное описание персонажа из CharacterRegistry.
-        shot_type: Тип плана (из detect_shot_type).
-        visible_parts: Список видимых частей тела (переопределяет SHOT_TYPE_VISIBLE_PARTS).
+        description: Full character description from CharacterRegistry.
+        shot_type: Shot type (must be from CONTROLLED_SHOT_TYPES or internal key).
+        visible_parts: Override list of visible body parts.
 
     Returns:
-        Отфильтрованное описание.
+        Filtered description.
     """
     if not description or not description.strip():
         return ""
 
-    # Если full_body или wide_shot — не фильтруем
-    if shot_type in ("full_body", "wide_shot"):
+    # Normalize shot_type to controlled vocabulary key for lookup
+    controlled = normalize_shot_type(shot_type) or shot_type
+
+    # Full body or wide shot — no filtering
+    if controlled in ("Full body shot",):
         return description.strip()
 
     if visible_parts is None:
-        visible_parts = SHOT_TYPE_VISIBLE_PARTS.get(shot_type, [])
+        visible_parts = SHOT_TYPE_VISIBLE_PARTS.get(controlled, [])
 
-    # extreme_wide_shot — только силуэт
-    if shot_type == "extreme_wide_shot":
+    # Wide shot — silhouette only
+    if controlled == "Wide shot":
         return "silhouette figure, minimal detail"
 
     if not visible_parts:
         return description.strip()
 
-    # Строим набор ключевых слов для видимых частей
+    # Build keyword set for visible parts
     allowed_keywords: set[str] = set()
     for part in visible_parts:
         part_lower = part.lower()
@@ -181,8 +297,7 @@ def filter_character_description(
             allowed_keywords.update(BODY_PART_KEYWORDS[part_lower])
         allowed_keywords.add(part_lower)
 
-    # Разбиваем описание на предложения/фразы и фильтруем
-    # Используем разделители: точка, запятая, перенос строки
+    # Split description into segments and filter
     segments = re.split(r'[.\n]+', description)
     kept_segments = []
 
@@ -193,12 +308,12 @@ def filter_character_description(
 
         segment_lower = segment_stripped.lower()
 
-        # Проверяем, содержит ли сегмент хотя бы одно ключевое слово видимой части
+        # Check if segment contains at least one visible part keyword
         has_match = any(kw in segment_lower for kw in allowed_keywords)
 
-        # Также сохраняем «общие» сегменты (цвет, тип телосложения, возраст и т.д.)
+        # Keep general descriptors too
         general_keywords = [
-            "color", "colour", "skin", "build", "体型", "age", "young",
+            "color", "colour", "skin", "build", "age", "young",
             "old", "slim", "muscular", "lean", "tall", "short",
             "expression", "mood", "emotion", "intense", "calm",
             "rugged", "weathered", "scarred", "tattoo",
@@ -212,30 +327,20 @@ def filter_character_description(
     return result.strip() if result else description.strip()
 
 
+# ---------- Monster / Character Filtering ----------
+
 def filter_monsters_for_shot(
     enemies: list[str],
     screenplay_characters: list[str],
     all_monsters_in_story: Optional[list[str]] = None,
 ) -> list[str]:
-    """Фильтрует список монстров кадра: убирает тех, кто не в сценарии.
-
-    Args:
-        enemies: Список имён монстров из shot_data["enemies"] или авто-поиска.
-        screenplay_characters: Список всех персонажей (включая монстров) из сценария.
-        all_monsters_in_story: Список имён монстров, которые реально есть в сценарии.
-                              Если None — используются все enemies (нет фильтрации).
-
-    Returns:
-        Отфильтрованный список монстров.
-    """
+    """Filter monster list: remove those not in the screenplay."""
     if not enemies:
         return []
 
     if all_monsters_in_story is None:
-        # Если список монстров сценария не передан — не фильтруем
-        # (но логируем предупреждение)
-        print(f"[~] prompt_adapter: all_monsters_in_story не передан, "
-              f"монстры не фильтруются: {enemies}")
+        print(f"[~] prompt_adapter: all_monsters_in_story not provided, "
+              f"monsters not filtered: {enemies}")
         return enemies
 
     filtered = []
@@ -246,7 +351,7 @@ def filter_monsters_for_shot(
         if enemy_lower in monsters_lower:
             filtered.append(enemy)
         else:
-            print(f"[~] prompt_adapter: монстр '{enemy}' отфильтрован — нет в сценарии")
+            print(f"[~] prompt_adapter: monster '{enemy}' filtered — not in screenplay")
 
     return filtered
 
@@ -255,15 +360,7 @@ def filter_characters_for_shot(
     characters: list[str],
     screenplay_characters: list[str],
 ) -> list[str]:
-    """Фильтрует список персонажей кадра: убирает «призраков».
-
-    Args:
-        characters: Список имён персонажей из shot_data["main_characters"].
-        screenplay_characters: Список всех персонажей, упомянутых в сценарии.
-
-    Returns:
-        Отфильтрованный список персонажей.
-    """
+    """Filter character list: remove ghosts not in the screenplay."""
     if not characters or not screenplay_characters:
         return characters
 
@@ -275,6 +372,6 @@ def filter_characters_for_shot(
         if char_lower in screenplay_lower:
             filtered.append(char)
         else:
-            print(f"[~] prompt_adapter: персонаж '{char}' отфильтрован — нет в сценарии")
+            print(f"[~] prompt_adapter: character '{char}' filtered — not in screenplay")
 
     return filtered

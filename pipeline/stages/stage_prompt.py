@@ -13,6 +13,8 @@ Output:
 
 from pipeline.prompt_builder import PromptBuilder
 from pipeline.comfy_client import ComfyUIClient
+from pipeline.prompt_validator import PromptValidationError
+from pipeline.shot_serializer import ensure_status_field
 
 
 def _extract_screenplay_characters(shots_list: list) -> list[str]:
@@ -103,20 +105,45 @@ def run_stage_prompt(
     if screenplay_monsters:
         print(f"[+] STAGE 3: Монстры сценария: {screenplay_monsters}")
 
+    # Загружаем блок визуального стиля (если указан target_style)
+    style_block = None
+    target_style = config.get("target_style")
+    if target_style:
+        from pipeline.style_loader import load_style_from_template
+        style_block = load_style_from_template(target_style)
+
+    valid_shots = []
+    failed_shots = 0
+
     for shot in shots_list:
         if not isinstance(shot, dict):
             continue
 
+        shot_id = shot.get("shot_id", "?")
+
         # Build final prompt с фильтрацией персонажей/монстров
-        final_prompt = comfy.build_prompt_from_shot(
-            shot_data=shot,
-            base_dir=base_dir,
-            config=config,
-            screenplay_characters=screenplay_characters,
-            screenplay_monsters=screenplay_monsters,
-        )
-        if not final_prompt or final_prompt == "```text":
-            final_prompt = "(lineart style, comic book sketch) cinematic shot of scene, highly detailed"
+        try:
+            final_prompt = comfy.build_prompt_from_shot(
+                shot_data=shot,
+                base_dir=base_dir,
+                config=config,
+                screenplay_characters=screenplay_characters,
+                screenplay_monsters=screenplay_monsters,
+                style_block=style_block,
+            )
+            if not final_prompt or final_prompt == "```text":
+                final_prompt = "(lineart style, comic book sketch) cinematic shot of scene, highly detailed"
+        except PromptValidationError as e:
+            # shot_id is already embedded in PromptValidationError via shot_id param
+            print(f"[-] STAGE 3: Shot {shot_id} validation failed: {e}")
+            print(f"    Shot skipped due to validation error.")
+            failed_shots += 1
+            continue
+        except Exception as e:
+            print(f"[-] STAGE 3: Shot {shot_id} unexpected error: {type(e).__name__}: {e}")
+            print(f"    Shot skipped due to unexpected error.")
+            failed_shots += 1
+            continue
 
         # Get reference images for characters in this shot
         chars_for_prompt = shot.get("main_characters") or shot.get("characters") or []
@@ -128,6 +155,10 @@ def run_stage_prompt(
 
         shot["final_prompt"] = final_prompt
         shot["reference_images"] = ref_images or []
+        ensure_status_field(shot)
+        valid_shots.append(shot)
 
-    print(f"[+] STAGE 3: Промпты собраны для {len(shots_list)} кадров")
-    return {"shots_list": shots_list}
+    print(f"[+] STAGE 3: Промпты собраны для {len(valid_shots)} кадров ({failed_shots} ошибок, {len(shots_list) - len(valid_shots) - failed_shots} пропущено)")
+    if failed_shots > 0:
+        print(f"[!] STAGE 3: Внимание! {failed_shots} кадров пропущены из-за ошибок валидации.")
+    return {"shots_list": valid_shots}
