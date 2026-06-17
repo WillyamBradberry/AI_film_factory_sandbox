@@ -14,7 +14,9 @@ import json
 from typing import Optional
 from pipeline.translit import (
     TRANSLIT_TABLE, NAME_ALIASES, DEFAULT_DESCRIPTIONS,
+    REVERSE_TRANSLIT_TABLE,
     normalize_name, transliterate,
+    resolve_name,
 )
 
 
@@ -102,11 +104,15 @@ class CharacterRegistry:
 
         if is_monster:
             self._monster_descriptions[normalized_name] = description
+            # Also store under transliterated key (bidirectional lookup)
+            self._store_translit_alternative(self._monster_descriptions, normalized_name, description)
             if entity_key:
                 normalized_key = self._normalize_name(entity_key)
                 self._monster_descriptions[normalized_key] = description
         else:
             self._character_descriptions[normalized_name] = description
+            # Also store under transliterated key (bidirectional lookup)
+            self._store_translit_alternative(self._character_descriptions, normalized_name, description)
 
         print(f"[+] Загружено описание: {entity_name} ({'monster' if is_monster else 'character'})")
 
@@ -166,6 +172,26 @@ class CharacterRegistry:
         normalized = self._normalize_name(name)
         return TRANSLIT_TABLE.get(normalized, name)
 
+    def _store_translit_alternative(
+        self, store: dict[str, str], normalized_name: str, description: str
+    ):
+        """Store description under transliterated key for bidirectional lookup.
+
+        If the primary key is Latin (e.g. 'komandante'), also store under
+        Cyrillic form ('команданте') and vice versa.
+        """
+        # Latin → Cyrillic (via TRANSLIT_TABLE)
+        forward_key = TRANSLIT_TABLE.get(normalized_name)
+        if forward_key and forward_key != normalized_name:
+            forward_norm = self._normalize_name(forward_key)
+            if forward_norm not in store:
+                store[forward_norm] = description
+        # Cyrillic → Latin (via REVERSE_TRANSLIT_TABLE)
+        reverse_key = REVERSE_TRANSLIT_TABLE.get(normalized_name)
+        if reverse_key and reverse_key != normalized_name:
+            if reverse_key not in store:
+                store[reverse_key] = description
+
     def _fuzzy_find_character(self, normalized_name: str) -> Optional[str]:
         if not normalized_name:
             return None
@@ -210,6 +236,12 @@ class CharacterRegistry:
             desc = self._character_descriptions.get(translit)
             if desc:
                 return desc
+        # Reverse transliteration: кириллица → латиница
+        reverse_key = REVERSE_TRANSLIT_TABLE.get(normalized)
+        if reverse_key and reverse_key != normalized:
+            desc = self._character_descriptions.get(reverse_key)
+            if desc:
+                return desc
         alias = NAME_ALIASES.get(normalized)
         if alias:
             desc = self._character_descriptions.get(alias)
@@ -233,6 +265,12 @@ class CharacterRegistry:
         translit = self._transliterate(name)
         if translit != normalized:
             desc = self._monster_descriptions.get(translit)
+            if desc:
+                return desc
+        # Reverse transliteration: кириллица → латиница
+        reverse_key = REVERSE_TRANSLIT_TABLE.get(normalized)
+        if reverse_key and reverse_key != normalized:
+            desc = self._monster_descriptions.get(reverse_key)
             if desc:
                 return desc
         desc = self._fuzzy_find_monster(normalized)

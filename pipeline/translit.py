@@ -14,7 +14,9 @@ TRANSLIT_TABLE: dict[str, str] = {
     "commander": "команданте",
     "commandante": "команданте",
     "comandante": "команданте",
-    "kreker": "крекер",
+    "kreker": "крэкер",
+    "kracker": "крэкер",
+    "kraker": "крэкер",
     "devochka": "девочка",
     "girl": "девочка",
     "gusar": "гусар",
@@ -37,6 +39,8 @@ NAME_ALIASES: dict[str, str] = {
     "comandante": "komandante",
     "tor": "tor",
     "kreker": "kreker",
+    "kracker": "kreker",
+    "kraker": "kreker",
     "donatello": "donatello",
     "lara": "devochka",          # lara → devochka
     "девочка": "lara",            # девочка → lara
@@ -54,6 +58,7 @@ TRANSLIT_VARIANTS: dict[str, list[str]] = {
     "commander": ["команданте"],
     "commandante": ["команданте"],
     "kreker": ["крекер"],
+    "kraker": ["крэкер"],
     "devochka": ["девочка"],
     "girl": ["девочка"],
     "gusar": ["гусар"],
@@ -61,18 +66,22 @@ TRANSLIT_VARIANTS: dict[str, list[str]] = {
     "donatello": ["донателло"],
     "gik": ["гик"],
     "matt": ["мэтт"],
-    "hell-dog": ["хелл-дог", "хелл дог", "собака"],
-    "hell dog": ["хелл-дог", "хелл дог", "собака"],
-    "helldog": ["хелл-дог", "хелл дог", "собака"],
+    "hell-dog": ["хелл-дог", "хелл дог", "собака", "мутант"],
+    "hell dog": ["хелл-дог", "хелл дог", "собака", "мутант"],
+    "helldog": ["хелл-дог", "хелл дог", "собака", "мутант"],
     "hell-cat": ["хелл-кот", "хелл кот", "кошка"],
     "hell cat": ["хелл-кот", "хелл кот", "кошка"],
     "hellcat": ["хелл-кот", "хелл кот", "кошка"],
 }
 
+# Обратная таблица: кириллица → латиница (вычисляется из TRANSLIT_TABLE)
+REVERSE_TRANSLIT_TABLE: dict[str, str] = {v: k for k, v in TRANSLIT_TABLE.items()}
+
 # Дефолтные описания для персонажей без описания в базе
+# "wearing casual outfit" prevents model from generating mutant-like appearance
 DEFAULT_DESCRIPTIONS: dict[str, str] = {
-    "matt": "Average man 30yo",
-    "мэтт": "Average man 30yo",
+    "matt": "Average man 30yo wearing casual outfit",
+    "мэтт": "Average man 30yo wearing casual outfit",
 }
 
 

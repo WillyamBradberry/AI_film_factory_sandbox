@@ -1,7 +1,7 @@
 
 [!Terminator 1 style]+
 ```
-[Style]: Feature film storyboard drawing, cinematic visual development sketch. Loose yet confident pencil linework, graphite and marker texture, cell shading, realistic draftsmanship. Highly readable silhouettes.
+Feature film storyboard drawing, development sketch. Loose yet confident pencil linework, graphite and marker texture, cell shading.
 [Lighting & Color]: Monochromatic bluish palette with cold paper tones and bright complimentary highlighs, desaturated. Dramatic chiaroscuro lighting, strong value hierarchy, soft indirect illumination with deep shadow shapes.
 ```
 

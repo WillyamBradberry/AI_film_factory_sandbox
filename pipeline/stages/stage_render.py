@@ -192,7 +192,6 @@ def run_stage_render(
             f'characters:{yaml_characters}',
             f'location: "{location}"',
             f'style: "{target_style}"',
-            f'final_prompt: "{final_prompt[:100].strip()}..."',
         ]
         if yaml_references:
             lines.append(f'reference_images:{yaml_references}')

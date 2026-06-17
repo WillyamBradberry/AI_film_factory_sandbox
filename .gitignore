@@ -1,5 +1,5 @@
 # Output: generated shots
-shots/
+storyboard/shots/
 storyboards/*.canvas
 
 # Python cache

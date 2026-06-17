@@ -30,6 +30,7 @@ from pipeline.prompt_adapter import (
     filter_character_description,
     filter_monsters_for_shot,
     filter_characters_for_shot,
+    extract_enemies_from_characters,
     get_monster_suffix,
     resolve_conflicts,
     CONTROLLED_SHOT_TYPES,
@@ -218,6 +219,12 @@ class PromptBuilder:
         if not characters and "subject" in parsed_sections:
             characters = self._extract_names_from_section(parsed_sections["subject"])
 
+        # Extract enemies from generic terms BEFORE filtering characters
+        # (e.g. "Мутанты" in main_characters → ["hell-dog", "hellcat"] in enemies)
+        extracted_enemies = extract_enemies_from_characters(characters)
+        if extracted_enemies:
+            print(f"[~] prompt_builder: extracted enemies from generic terms: {extracted_enemies}")
+
         # Filter ghosts
         if screenplay_characters and characters:
             characters = filter_characters_for_shot(characters, screenplay_characters)
@@ -252,6 +259,11 @@ class PromptBuilder:
         enemies = shot_data.get("enemies", [])
         if not enemies and "enemies" in parsed_sections:
             enemies = self._extract_names_from_section(parsed_sections["enemies"])
+        # Merge extracted enemies from generic terms (backward compat)
+        if extracted_enemies:
+            for ee in extracted_enemies:
+                if ee not in enemies:
+                    enemies.append(ee)
 
         if enemies and screenplay_monsters is not None:
             enemies = filter_monsters_for_shot(enemies, screenplay_characters or [], screenplay_monsters)
@@ -362,13 +374,17 @@ class PromptBuilder:
             raise prefix_errors[0]
 
         # 3. Full validation suite
+        # Pass RESOLVED values (not raw lists) — conflicts already resolved above
+        shot_types_for_validation = [resolved_shot_type] if resolved_shot_type else []
+        lighting_for_validation = [resolved_lighting] if resolved_lighting else []
+        camera_for_validation = [resolved_camera] if resolved_camera else []
         validation_errors = run_all_validations(
             prompt_text=final_prompt,
             characters_in_shot=characters,
             found_descriptions=found_descriptions,
-            shot_types_found=shot_type_candidates,
-            lighting_values=lighting_values,
-            camera_values=camera_values,
+            shot_types_found=shot_types_for_validation,
+            lighting_values=lighting_for_validation,
+            camera_values=camera_for_validation,
             shot_id=shot_id,
         )
         if validation_errors:

@@ -12,7 +12,7 @@ style: lineart
 
 ### ✏️ Оптимизированный Flux2 Lineart Промпт
 ```text
-A terrifying depiction of two mutated hellhounds rendered in a black and white comic book lineart style featuring clean ink contours and stark high contrast sketch shading. The foreground figure is an emaciated, fleshless monster with raw muscle fibers exposed and jagged bony spikes erupting violently from its spine, its jaw unhinged and deformed in a vicious snarl showing needle-like teeth. Behind it, a massive muscular black hellhound lunges forward with predatory aggression, its sleek dark form contrasting with the gore of the front creature, eyes burning with intense light as it bites at the air. The composition emphasizes brutal body horror through sharp linework, deep blacks, and dynamic tension.
+A terrifying depiction of two mutated hellhounds rendered in a black and white comic book lineart style featuring clean ink contours and stark high contrast sketch shading. The foreground figure is an emaciated, fleshless monster with raw muscle fibers exposed and jagged bony spikes erupting violently from its spine, its jaw unhinged and deformed in a vicious snarl showing needle-like teeth.
 ```
 
 ![[Hell-dog-angry-brothers-grok.png]]

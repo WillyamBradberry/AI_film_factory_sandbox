@@ -13,6 +13,7 @@ description: JSON structure and field requirements for shot objects. Used by Dir
   "shot_id": "001",
   "cinematic_description": "Full cinematic description of the shot",
   "main_characters": ["CharacterName"],
+  "enemies": ["hell-dog-white-death", "hellcat"],
   "location": "LocationName"
 }
 ```
@@ -20,7 +21,8 @@ description: JSON structure and field requirements for shot objects. Used by Dir
 ### Field specifications:
 - `shot_id`: String, unique across the entire shot list. Padded with zeros (e.g., "001", "042").
 - `cinematic_description`: String, detailed visual description including action, framing, camera angle, lighting, emotional tone.
-- `main_characters`: Array of strings. Empty array `[]` if no characters present.
+- `main_characters`: Array of strings — ONLY human characters. Empty array `[]` if no characters present.
+- `enemies`: Array of strings — monsters, mutants, creatures. Use specific names (hell-dog-*, hellcat, barghest). Empty array `[]` if no enemies present.
 - `location`: String, consistent naming across shots that share the same location.
 
 ### Prohibited:

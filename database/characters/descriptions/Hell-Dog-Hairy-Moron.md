@@ -15,7 +15,7 @@ style: lineart
 
 ### ✏️ Оптимизированный Flux2 Lineart Промпт
 ```text
-A terrifying mutated hellhound depicted in a black and white comic book lineart style with clean ink contours and stark high contrast sketch, featuring matted wet fur rippling over a hunchbacked muscular frame. The creature exhibits brutal body horror with a deformed jaw torn open to reveal jagged teeth and raw exposed tissue, alongside a severely mangled front leg with flayed skin and dripping gore. Its glowing amber eyes pierce through the monochrome palette as it lunges forward in an aggressive, snarling posture against a blurred forest background.
+A terrifying mutated hellhound, featuring matted wet fur rippling over a hunchbacked muscular frame. The creature exhibits brutal body horror with a deformed jaw torn open to reveal jagged teeth and raw exposed tissue, alongside a severely mangled front leg with flayed skin and dripping gore. Its glowing amber eyes pierce through the monochrome palette as it lunges forward in an aggressive, snarling posture.
 ```
 
 ![[Hell-dog-hairy-moron-grok.png]]

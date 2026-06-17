@@ -19,6 +19,13 @@ CLI Usage:
 
 import os
 import sys
+
+# Ensure the project root is on sys.path so the package imports work
+# when running this file directly as `python pipeline/server.py`.
+PROJECT_ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+if PROJECT_ROOT not in sys.path:
+    sys.path.insert(0, PROJECT_ROOT)
+
 import json
 import re
 import argparse
@@ -33,12 +40,9 @@ from pipeline.shot_manager import ShotManager
 from pipeline.shot_serializer import load_all_shots
 from pipeline.canvas_layout import CanvasGenerator
 from pipeline.reference_manager import ReferenceManager
+from pipeline.comfy_client import ComfyUIClient
 
 # --- Path constants ---
-PROJECT_ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-if PROJECT_ROOT not in sys.path:
-    sys.path.insert(0, PROJECT_ROOT)
-
 BASE_DIR = PROJECT_ROOT
 PIPELINE_DIR = os.path.dirname(os.path.abspath(__file__))
 DRAFTS_DIR = os.path.join(BASE_DIR, "drafts")
@@ -68,6 +72,24 @@ def run_pipeline(draft_filename=None):
     if draft_filename is None:
         draft_filename = config.get("draft_filename", "ideas_test.md")
     print(f"[+] Черновик: {draft_filename}")
+
+    # --- PRE-FLIGHT: free ComfyUI VRAM before LM Studio loads for analysis ---
+    # If ComfyUI has models loaded, they occupy VRAM needed by LM Studio.
+    # Free them first, otherwise LM Studio will fail to load qwen3.6-35b-a3b.
+    if config.get("providers", {}).get("image_generation", "").lower() == "comfyui":
+        print("[~] PRE-FLIGHT: проверка ComfyUI перед загрузкой анализатора...")
+        comfy_preflight = ComfyUIClient(
+            server_address=config.get("comfyui_api_url", "http://127.0.0.1:8188"),
+        )
+        if comfy_preflight.is_available(timeout=5):
+            if comfy_preflight.is_any_model_loaded(timeout=5):
+                print("[~] ComfyUI модели загружены в VRAM. Освобождаю перед стартом LM Studio...")
+                comfy_preflight.free_memory()
+            else:
+                print("[~] VRAM ComfyUI свободна.")
+        else:
+            print("[~] ComfyUI не запущен — пропускаю очистку.")
+    # --- END PRE-FLIGHT ---
 
     # --- Read draft ---
     draft_path = os.path.join(DRAFTS_DIR, draft_filename)
@@ -152,6 +174,22 @@ def run_pipeline_with_stages(
     if draft_filename is None:
         draft_filename = config.get("draft_filename", "ideas_test.md")
     print(f"[+] Черновик: {draft_filename}")
+
+    # --- PRE-FLIGHT: free ComfyUI VRAM before LM Studio loads for analysis ---
+    if config.get("providers", {}).get("image_generation", "").lower() == "comfyui":
+        print("[~] PRE-FLIGHT: проверка ComfyUI перед загрузкой анализатора...")
+        comfy_preflight = ComfyUIClient(
+            server_address=config.get("comfyui_api_url", "http://127.0.0.1:8188"),
+        )
+        if comfy_preflight.is_available(timeout=5):
+            if comfy_preflight.is_any_model_loaded(timeout=5):
+                print("[~] ComfyUI модели загружены в VRAM. Освобождаю перед стартом LM Studio...")
+                comfy_preflight.free_memory()
+            else:
+                print("[~] VRAM ComfyUI свободна.")
+        else:
+            print("[~] ComfyUI не запущен — пропускаю очистку.")
+    # --- END PRE-FLIGHT ---
 
     # --- Read draft ---
     draft_path = os.path.join(DRAFTS_DIR, draft_filename)

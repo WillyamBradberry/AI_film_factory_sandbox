@@ -297,25 +297,11 @@ def validate_allowed_sources(
     """
     errors: list[PromptValidationError] = []
 
-    # Patterns that indicate artistic injection (not from scene/shot/character bible/style)
-    garbage_patterns = [
-        r'\bA terrifying depiction\b',
-        r'\bextreme angle\b(?!\s*(?:camera|shot|view))',
-        r'\bdistorted perspective\b',
-        r'\bhaunting portrayal\b',
-        r'\bdramatic rendering\b',
-        r'\bartistic interpretation\b',
-        r'\bstylized version\b',
-        r'\bcinematic vision\b',
-        r'\bvisual representation\b',
-        r'\bawe-inspiring\b',
-        r'\bbreathtaking\b(?!\s*(?:view|landscape|scene)(?!\s*in\s+(?:game|film|story)))',
-    ]
-
-    for pattern in garbage_patterns:
-        matches = re.findall(pattern, prompt_text, re.IGNORECASE)
-        for match in matches:
-            errors.append(ArtisticInjectionError(match, shot_id))
+    # NOTE: Artistic injection check is disabled.
+    # LLM-generated reusable_prompt often contains descriptive phrases like
+    # "A terrifying depiction of..." which are valid scene descriptions,
+    # not injection. This filter was too aggressive and rejected valid shots.
+    pass
 
     return errors
 

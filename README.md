@@ -48,8 +48,12 @@ python pipeline/server.py --stage 4    # Render only
 # Render only (alias for --stage 4 --no-pause)
 python pipeline/server.py --comfy
 
-# Use a specific draft file
+# Use a specific draft file (overrides config)
 python pipeline/server.py --stage all --draft my_scenario.md
+
+# Use a specific episode folder (for resume/checkup)
+python pipeline/server.py --stage 4 --episode epizod_1
+python pipeline/server.py --checkup --episode epizod_1
 ```
 
 ### Shot Management
@@ -75,14 +79,14 @@ python scripts/init_episode_shots.py --status rebuild  # Mark all as needing reb
 
 ## Shot Status Model
 
-Each shot has a `status` field:
+Each shot has a `status` field in its `.json` file. The status drives the `--checkup` auto-recovery workflow:
 
-| Status | Meaning |
-|--------|---------|
-| `complete` | Shot is fully done (prompt + image) |
-| `rebuild` | Needs prompt regeneration only |
-| `regenerate` | Needs image regeneration only |
-| `recreate` | Needs full rebuild (prompt + image) |
+| Status | Meaning | Auto-action in --checkup |
+|--------|---------|--------------------------|
+| `complete` | Shot is fully done (prompt + image) | Skipped |
+| `rebuild` | Needs prompt regeneration only | `rebuild_prompt()` → status becomes `regenerate` |
+| `regenerate` | Needs image regeneration only | `regenerate_image()` → status becomes `complete` |
+| `recreate` | Needs full rebuild (prompt + image) | `recreate_shot()` → status becomes `complete` |
 
 ## Project Structure
 
@@ -115,6 +119,7 @@ AI_Film_Factory_Sandbox/
 
 ## Key Features
 
+- **Shot Status lifecycle** — `complete` → `rebuild`/`regenerate`/`recreate` → auto-recovery via `--checkup`
 - **Automatic script analysis** — LLM-powered scenario breakdown into shots
 - **7-block prompt architecture** — Scene, Characters, Composition, Camera, Location, Style, Lighting
 - **Validation layer** — Character coverage, no mixed languages, controlled vocabulary

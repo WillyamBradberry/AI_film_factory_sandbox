@@ -186,14 +186,16 @@ class DirectorAgent:
 
         if parts:
             base = "\n\n".join(parts)
-            base += "\n\nYou MUST respond using this exact format. Nothing before or after the tags.\n\n<shot_list_json>\n[ \n  {\"shot_id\": \"001\", \"cinematic_description\": \"...\", \"main_characters\": [...], \"location\": \"...\"},\n  ...\n]\n</shot_list_json>"
+            base += "\n\nYou MUST respond using this exact format. Nothing before or after the tags.\n\n<shot_list_json>\n[ \n  {\"shot_id\": \"001\", \"cinematic_description\": \"...\", \"main_characters\": [...], \"enemies\": [...], \"location\": \"...\"},\n  ...\n]\n</shot_list_json>"
             return base
 
         # Last resort: minimal English instruction if ALL .md files are missing
         return (
             "IMPORTANT: Do NOT think out loud. Start your response IMMEDIATELY with a JSON array.\n\n"
             "You are an expert AI Film Director. Adapt the story into a beat-by-beat shot list.\n"
-            "For each shot output: shot_id, cinematic_description, reusable_prompt, main_characters, location.\n"
+            "For each shot output: shot_id, cinematic_description, reusable_prompt, main_characters, enemies, location.\n"
+            "main_characters = human characters ONLY. enemies = monsters/mutants (hell-dog-*, hellcat, barghest).\n"
+            "Do NOT put generic terms like 'Mutants' in main_characters — use specific enemy names in enemies.\n"
             "Output ONLY a valid JSON array starting with [ and ending with ]."
         )
 

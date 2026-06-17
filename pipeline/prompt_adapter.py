@@ -221,7 +221,7 @@ SHOT_TYPE_VISIBLE_PARTS: dict[str, list[str]] = {
         "head", "face", "torso", "arms", "visible equipment",
     ],
     "Full body shot": [],  # empty = full description
-    "Wide shot": ["silhouette"],  # minimal description
+    "Wide shot": [],  # empty = full description (consistency matters more than brevity)
 }
 
 BODY_PART_KEYWORDS: dict[str, list[str]] = {
@@ -282,9 +282,38 @@ def filter_character_description(
     if visible_parts is None:
         visible_parts = SHOT_TYPE_VISIBLE_PARTS.get(controlled, [])
 
-    # Wide shot — silhouette only
+    # Wide shot — minimal key descriptors only (build, clothing, visible equipment)
     if controlled == "Wide shot":
-        return "silhouette figure, minimal detail"
+        if visible_parts == ["silhouette"]:
+            # Use "key traits" keyword set: build, clothing, equipment
+            wide_keywords = {
+                "build": ["muscular", "slim", "lean", "tall", "short", "broad", "stocky"],
+                "clothing": ["shirt", "pants", "jacket", "coat", "boots", "cap", "hat", "helmet",
+                             "armor", "vest", "tactical", "uniform", "khaki", "grey", "camouflage"],
+                "equipment": ["rifle", "gun", "holster", "knife", "harness", "weapon", "backpack", "pouch"],
+            }
+            desc_lower = description.lower()
+            kept = []
+            # Find matching segments in description
+            for segment in re.split(r'[.\n,]+', description):
+                seg_lower = segment.lower().strip()
+                if not seg_lower:
+                    continue
+                # Check if segment contains build, clothing or equipment keyword
+                matched = False
+                for w in wide_keywords["build"] + wide_keywords["clothing"] + wide_keywords["equipment"]:
+                    if w in seg_lower:
+                        matched = True
+                        break
+                if matched:
+                    kept.append(segment.strip())
+            if kept:
+                return ", ".join(kept)
+            # Fallback to first part of description (before first comma or period)
+            first_part = description.split(",")[0].split(".")[0].strip()
+            if len(first_part) > 10:
+                return first_part
+            return description.strip()[:60]
 
     if not visible_parts:
         return description.strip()
@@ -356,6 +385,56 @@ def filter_monsters_for_shot(
     return filtered
 
 
+# Generic enemy/monster group names that should NOT be in main_characters
+# These are group terms LLM sometimes puts in the characters list instead of enemies
+NON_CHARACTER_NAMES: set[str] = {
+    "мутанты", "mutants", "monster", "монстры", "monsters",
+    "beasts", "зверьё", "звери", "creatures", "существа",
+    "enemies", "враги", "pack", "стая",
+}
+
+# Mapping: generic enemy group names → specific enemy types
+# Used to auto-populate 'enemies' when generic terms are found in main_characters
+GENERIC_ENEMY_MAP: dict[str, list[str]] = {
+    "мутанты": ["hell-dog", "hellcat"],
+    "mutants": ["hell-dog", "hellcat"],
+    "monster": ["hell-dog", "hellcat"],
+    "монстры": ["hell-dog", "hellcat"],
+    "monsters": ["hell-dog", "hellcat"],
+    "beasts": ["hell-dog", "hellcat"],
+    "зверьё": ["hell-dog", "hellcat"],
+    "звери": ["hell-dog", "hellcat"],
+    "creatures": ["hell-dog", "hellcat"],
+    "существа": ["hell-dog", "hellcat"],
+    "enemies": ["hell-dog", "hellcat"],
+    "враги": ["hell-dog", "hellcat"],
+    "pack": ["hell-dog", "hellcat"],
+    "стая": ["hell-dog", "hellcat"],
+}
+
+
+def extract_enemies_from_characters(
+    characters: list[str],
+) -> list[str]:
+    """Extract specific enemy names from generic enemy terms in characters list.
+
+    When LLM puts generic terms like 'Мутанты' in main_characters,
+    convert them to specific enemy types for the enemies list.
+
+    Args:
+        characters: List of character names (may contain generic enemy terms).
+
+    Returns:
+        List of specific enemy names extracted from generic terms.
+    """
+    enemies = []
+    for char in characters:
+        char_lower = char.lower().strip()
+        if char_lower in GENERIC_ENEMY_MAP:
+            enemies.extend(GENERIC_ENEMY_MAP[char_lower])
+    return list(dict.fromkeys(enemies))  # deduplicate, preserve order
+
+
 def filter_characters_for_shot(
     characters: list[str],
     screenplay_characters: list[str],
@@ -369,6 +448,10 @@ def filter_characters_for_shot(
 
     for char in characters:
         char_lower = char.lower().strip()
+        # Skip generic enemy/monster group names
+        if char_lower in NON_CHARACTER_NAMES:
+            print(f"[~] prompt_adapter: '{char}' filtered — generic enemy term, not a character")
+            continue
         if char_lower in screenplay_lower:
             filtered.append(char)
         else:

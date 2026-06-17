@@ -30,6 +30,17 @@ You must output ONLY a valid JSON array of objects. No prose, no conversation. Y
 - If a shot shows only ONE character, list ONLY that character in `main_characters`.
 - Do NOT duplicate a character by describing the same person with different phrasing (e.g., "Lara" and "a girl" are the same person).
 
+## CHARACTER vs ENEMY SEPARATION
+
+- `main_characters` — ONLY human characters (people the audience follows).
+- `enemies` — ALL monsters, mutants, creatures. Use their SPECIFIC names from the REFERENCE blocks:
+  - hell-dog-white-death, hell-dog-angry-brothers, hell-dog-black-fighter, hell-dog-hairy-moron
+  - hellcat, hell-cats
+  - barghest (if present in REFERENCE)
+- Do NOT put generic terms like "Мутанты", "Mutants", "Monsters" in `main_characters`.
+- If the screenplay says "мутанты атакуют", list the SPECIFIC enemy names in `enemies`, not "Мутанты".
+- If you don't know exact enemy names but monsters are present, use descriptive enemy names like "hell-dog", "hellcat".
+
 ## MONSTER LOCK (ANTI-HYBRID)
 
 - Animal mutants (hellhounds, hellcats, bargests) MUST be described as quadrupedal creatures.

@@ -1,5 +1,7 @@
 ---
 
+> ✅ **All tasks completed** (2026-06-17). P0–P6 refactoring is fully implemented and deployed.
+
 **Task: Refactor Project Structure + Implement Shot Status System + New CLI Modes**
 
 ### 1. Folder Structure Update (User already moved the folder)
