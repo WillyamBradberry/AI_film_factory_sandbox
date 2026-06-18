@@ -11,6 +11,7 @@ Features:
 
 import asyncio
 import os
+import subprocess
 import sys
 from collections import deque
 from typing import Optional, Callable
@@ -117,67 +118,102 @@ async def _worker_loop() -> None:
     VRAM management strategy:
       - Before each task: preflight (free ComfyUI VRAM for LM Studio analysis)
       - After each task: postflight (unload all models to free GPU)
-      - When idle: auto-unload after timeout
     """
     global is_running
-
-    idle_unload_seconds = config.get("web", {}).get("idle_unload_seconds", 60)
-    idle_since = 0.0
 
     while is_running:
         if task_queue:
             task = task_queue.popleft()
-            idle_since = 0.0
 
-            # VRAM preflight: free ComfyUI models before LM Studio loads for analysis
-            await _vram_preflight()
+            # VRAM preflight: prepare compute path for the current task.
+            await _prepare_vram_for_task(task["action"])
 
             try:
                 await _process_task(task)
             finally:
-                # VRAM postflight: unload all models after processing
-                await _vram_postflight()
+                try:
+                    await _vram_postflight()
+                except Exception as e:
+                    print(f"[-] VRAM postflight error (non-fatal): {e}")
 
         else:
-            if idle_since == 0.0:
-                idle_since = asyncio.get_event_loop().time()
-            elif asyncio.get_event_loop().time() - idle_since > idle_unload_seconds:
-                await _unload_models()
-                idle_since = 0.0
-
             await asyncio.sleep(0.5)
 
 
-async def _vram_preflight() -> None:
-    """Free ComfyUI VRAM before LM Studio loads (sync code in executor)."""
-    loop = asyncio.get_event_loop()
+async def _prepare_vram_for_task(action: str) -> None:
+    """Prepare VRAM based on task type.
+
+    - regenerate: unload LM Studio models and ensure ComfyUI is ready
+    - rebuild: free ComfyUI memory so LM Studio can load
+    - recreate: free ComfyUI memory before rebuild; ComfyUI is prepared before regeneration
+    """
+    if action == 'regenerate':
+        await _ensure_lmstudio_models_unloaded()
+        await _ensure_comfy_ready()
+    elif action == 'recreate':
+        await _ensure_comfy_memory_free()
+    else:
+        await _ensure_comfy_memory_free()
+
+
+async def _ensure_lmstudio_models_unloaded() -> None:
+    """Unload LM Studio models before launching or using ComfyUI."""
     try:
-        # Import here to avoid circular imports at module level
+        from pipeline.lm_studio_client import LMStudioClient
+        from pipeline.model_unloader import ModelUnloader
+
+        lm_studio = LMStudioClient(
+            base_url=config.get("lm_studio_api_url", "http://127.0.0.1:1234"),
+            launch_path=config.get("lm_studio_path") if config.get("auto_start_lm_studio", True) else None,
+        )
+
+        if await _run_sync(lm_studio.is_available, 2):
+            print("[~] VRAM: LM Studio доступен. Выгружаю модели перед использованием ComfyUI...")
+            await asyncio.to_thread(ModelUnloader(lm_studio).free_vram)
+    except Exception as e:
+        print(f"[-] Failed to unload LM Studio models: {e}")
+
+
+async def _ensure_comfy_ready() -> None:
+    """Ensure ComfyUI is running and its GPU memory is free."""
+    try:
+        from pipeline.comfy_client import ComfyUIClient
+
+        comfy = ComfyUIClient(
+            server_address=comfyui_server,
+            comfyui_path=config.get("comfyui_path"),
+            auto_start=config.get("auto_start_comfyui", True),
+            startup_timeout=int(config.get("comfyui_startup_timeout", 60)),
+            launcher_path=config.get("comfyui_launcher_path"),
+        )
+
+        if not await _run_sync(comfy.ensure_gpu_free, 30):
+            raise RuntimeError("Failed to ensure ComfyUI is available and GPU is free")
+    except RuntimeError:
+        raise
+    except Exception as e:
+        print(f"[-] Failed to prepare ComfyUI: {e}")
+        raise
+
+
+async def _ensure_comfy_memory_free() -> None:
+    """Free ComfyUI memory if ComfyUI is running, without starting it."""
+    try:
         from pipeline.comfy_client import ComfyUIClient
 
         comfy = ComfyUIClient(server_address=comfyui_server)
-        if not await _run_sync(comfy.is_available, 5):
-            print(f"[~] VRAM: ComfyUI не запущен — пропускаю preflight.")
-            return
-
-        loaded = await _run_sync(comfy.get_loaded_models, 5)
-        if not loaded:
-            print("[~] VRAM: ComfyUI свободна, preflight пропускаю.")
-            return
-
-        print(f"[~] VRAM: Комфьюи загружено {len(loaded)} моделей. Освобождаю VRAM...")
-        await _run_sync(comfy.free_memory)
-        # Give it a moment to complete
-        await asyncio.sleep(1)
-        print("[+] VRAM: VRAM освобождена перед задачей.")
-
+        if await _run_sync(comfy.is_available, 5):
+            loaded = await _run_sync(comfy.get_loaded_models, 5)
+            if loaded:
+                print("[~] VRAM: ComfyUI models загружены. Освобождаю перед LM Studio задачей...")
+                await _run_sync(comfy.free_memory)
+                await asyncio.sleep(1)
     except Exception as e:
-        print(f"[-] VRAM preflight error: {e}")
+        print(f"[-] Failed to free ComfyUI memory: {e}")
 
 
 async def _vram_postflight() -> None:
     """Unload all models from GPU after processing (sync code in executor)."""
-    loop = asyncio.get_event_loop()
     try:
         # Try to unload via ComfyUI first, then fall back to pipeline unloader
         from pipeline.comfy_client import ComfyUIClient
@@ -260,8 +296,8 @@ async def _process_task(task: dict) -> None:
                         "message": f"Regenerating with {model}..."
                     })
                     if shot_manager:
-                        shot["render_pipeline"]["current_model"] = model
-                        shot["style"]["profile_id"] = style
+                        shot.setdefault("render_pipeline", {})["current_model"] = model
+                        shot.setdefault("style", {})["profile_id"] = style
                         shot_serializer.save_shot_json(shots_dir, shot)
                         success = await asyncio.to_thread(
                             _regenerate_with_params, shot_id, episode, model, style
@@ -271,13 +307,14 @@ async def _process_task(task: dict) -> None:
                     model = params.get("model", config.get("web", {}).get("default_model", "flux2"))
                     style = params.get("style", config.get("web", {}).get("default_style", "comic_black_white"))
                     if shot_manager:
-                        shot["render_pipeline"]["current_model"] = model
-                        shot["style"]["profile_id"] = style
+                        shot.setdefault("render_pipeline", {})["current_model"] = model
+                        shot.setdefault("style", {})["profile_id"] = style
                         shot_serializer.save_shot_json(shots_dir, shot)
                         success_rebuild = await asyncio.to_thread(
                             shot_manager.rebuild_prompt, shot_id, episode
                         )
                         if success_rebuild:
+                            await _ensure_comfy_ready()
                             success = await asyncio.to_thread(
                                 _regenerate_with_params, shot_id, episode, model, style
                             )
@@ -355,8 +392,8 @@ def _regenerate_with_params(shot_id: str, episode: str, model: str, style: str) 
     if not shot:
         return False
 
-    shot["render_pipeline"]["current_model"] = model
-    shot["style"]["profile_id"] = style
+    shot.setdefault("render_pipeline", {})["current_model"] = model
+    shot.setdefault("style", {})["profile_id"] = style
     shot_serializer.save_shot_json(shots_dir, shot)
 
     return shot_manager.regenerate_image(shot_id, episode, model=model, style=style)

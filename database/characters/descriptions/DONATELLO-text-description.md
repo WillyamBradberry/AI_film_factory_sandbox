@@ -1,6 +1,8 @@
 ---
 type: character
-name: Донателло
+name: 
+    - Донателло
+    - Donatello
 ---
 
 ### Описание

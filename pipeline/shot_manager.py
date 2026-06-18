@@ -19,6 +19,7 @@ import os
 import re
 import json
 import glob
+import uuid
 from typing import Optional
 
 from pipeline.prompt_builder import PromptBuilder
@@ -290,11 +291,14 @@ class ShotManager:
         if style is None:
             style = shot.get("style", {}).get("profile_id", "comic_black_white")
 
-        # Generate image filename with model and style
+        # Generate a unique filename for this regeneration.
+        # We keep the base name + model/style tag for readability, but append a UUID suffix
+        # so every regeneration produces a new file instead of overwriting the previous one.
+        regen_uuid = uuid.uuid4().hex[:8]
         model_short = model
         style_short = style.replace(" ", "_")
         suffix_tag = f"_{model_short}_{style_short}"
-        img_filename = f"shot_{shot_id}{suffix_tag}.png"
+        img_filename = f"shot_{shot_id}{suffix_tag}_regen_{regen_uuid}.png"
         img_path = os.path.join(shots_dir, img_filename)
 
         # Load style block using style_loader

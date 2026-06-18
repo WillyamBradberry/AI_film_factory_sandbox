@@ -1,6 +1,8 @@
 ---
 type: character
-name: Гусар
+name: 
+    - Гусар
+    - Gusar
 ---
 
 ### Описание

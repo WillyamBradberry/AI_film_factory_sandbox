@@ -36,10 +36,20 @@ def load_style_from_template(style_name: str, template_path: str = None) -> str 
         print(f"[-] Ошибка чтения {template_path}: {e}")
         return None
 
-    # Ищем блок: [!<style_name> style]+ ... ``` ... ```
-    # Сначала находим заголовок стиля
+    # Normalize style name (kebab-case ↔ Title Case)
+    search_name = style_name.strip()
+
+    # Strip trailing " style" or "-style" suffix if present
+    base_name = None
+    if search_name.lower().endswith(' style'):
+        base_name = search_name[:-len(' style')].strip()
+    elif search_name.lower().endswith('-style'):
+        base_name = search_name[:-len('-style')].strip()
+
+    # Try exact match first (using the original name without "style" suffix)
+    match_target = base_name if base_name else search_name
     pattern = re.compile(
-        rf'\[!{re.escape(style_name)}\s*style\]\+.*?```\s*\n(.*?)```',
+        rf'\[!{re.escape(match_target)}\s*style\]\+.*?```\s*\n(.*?)```',
         re.DOTALL | re.IGNORECASE
     )
     match = pattern.search(content)
@@ -47,8 +57,34 @@ def load_style_from_template(style_name: str, template_path: str = None) -> str 
         style_text = match.group(1).strip()
         # Убираем символы > в начале строк (блоки в Obsidian callout)
         style_text = re.sub(r'^>\s?', '', style_text, flags=re.MULTILINE)
-        print(f"[+] Загружен стиль '{style_name}' ({len(style_text)} chars)")
+        print(f"[+] Загружен стиль '{search_name}' ({len(style_text)} chars)")
         return style_text
+
+    # Fallback: normalize kebab-case / slug vs Title Case
+    if '-' in search_name and ' ' not in search_name:
+        # Could be slugified version — try to find by scanning file
+        # Also strip trailing "style" or "-style" suffix before comparing
+        fallback_input = search_name.lower().replace('_', '-')
+        if fallback_input.endswith('-style'):
+            fallback_input = fallback_input[:-len('-style')]
+        available = list_available_styles(template_path)
+        for name in available:
+            normalized_style = name.lower().replace(' ', '-').replace('_', '-')
+            # Also strip trailing " style" from the stored name before normalizing
+            if normalized_style.endswith('-style'):
+                normalized_style = normalized_style[:-len('-style')]
+            if normalized_style == fallback_input:
+                # Found match after normalization, now load it
+                pattern = re.compile(
+                    rf'\[!{re.escape(name)}\s*style\]\+.*?```\s*\n(.*?)```',
+                    re.DOTALL | re.IGNORECASE
+                )
+                match = pattern.search(content)
+                if match:
+                    style_text = match.group(1).strip()
+                    style_text = re.sub(r'^>\s?', '', style_text, flags=re.MULTILINE)
+                    print(f"[+] Загружен стиль '{name}' (по запросу '{search_name}') ({len(style_text)} chars)")
+                    return style_text
 
     print(f"[-] Стиль '{style_name}' не найден в {template_path}")
     return None

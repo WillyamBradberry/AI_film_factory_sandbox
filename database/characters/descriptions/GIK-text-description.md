@@ -1,6 +1,8 @@
 ---
 type: character
-name: Гик
+name: 
+    - Гик
+    - Gik
 ---
 
 ### Описание

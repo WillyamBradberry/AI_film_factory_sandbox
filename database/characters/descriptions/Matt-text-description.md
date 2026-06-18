@@ -1,6 +1,8 @@
 ---
 type: character
-name: Крэкер
+name: 
+    - Мэтт
+    - Matt
 ---
 
 ### Описание

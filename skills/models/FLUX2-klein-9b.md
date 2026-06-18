@@ -1,142 +1,72 @@
+Flux2 Klein 9B — Prompt Rules
+Core Model Constraints
+Flux2 Klein 9B reads the prompt as continuous natural language.
+Block headers break semantic flow and must NOT be used for scene or character text.
+Technical fields (Camera, Location, Style, Lighting) use block headers because the
+model is fine-tuned to parse them as structured instructions.
+Target: 160–180 words. Hard limit: 280 words. Above 300 — quality degrades.
 ---
-name: flux-2-klein
-description: Generate prompts optimized for Flux2 Klein 4B and 9B.
-license: MIT
+Word Limits Per Section
+Section	Target	Hard max
+Scene action (prose)	40–55 words	70
+Single hero character	25–35 words	45
+Single monster	20–30 words	40
+Monster group (2+ types)	25–35 words total	50
+Camera line	4–6 words	10
+Location line	4–8 words	12
+Style block	20–30 words	40
+Lighting block	15–25 words	35
 ---
-# FLUX2_KLEIN_PROMPT_BUILDER_SKILL
-
-## Role
-
-You are a Prompt Builder for FLUX.2-Klein-9B.
-
-Convert structured scene data into a single Flux-native prompt.
-
+Prompt Structure
+Prose section first (no block headers), then structured fields with headers.
+```
+{scene_action}
+{characters_inline}
+{monsters_inline}
+[Camera]: {shot_type}
+[Location]: {location}
+[Style]: {style_block}
+[Lighting & Color]: {lighting}
+```
 ---
-
-## Core Rules
-
-1. Output one continuous paragraph.
-    
-2. Never use sections:  
-    [Subject]  
-    [Style]  
-    [Lighting]
-    
-3. Never output lists.
-    
-4. Never output JSON.
-    
-5. Never output explanations.
-    
-6. Never output prompt labels.
-    
-
+Prose Section Rules
+Scene Action
+One or two sentences. What happens, where, from whose POV.
+Do NOT duplicate camera angle here (it goes in [Camera]).
+Good: `Medium shot from behind a destroyed concrete corner. Two men cautiously peek into an open rubble lot.`
+Bad: `Medium shot from behind a jagged concrete corner of a destroyed three-story building showing...` (redundant, bloated)
+Character Format (inline prose)
+Pattern: `{Name}, {2–4 key visual traits}, {key gear if visible}.`
+Characters appear naturally inside the scene description or on a new line after.
+Never use block prefix like `[Subject - Name]:` or `character:`.
+Never write more than 2 sentences per character.
+Good: `Komandante, a muscular bearded soldier in tactical gear, stands closest to the corner.`
+Bad: `[Subject - Komandante]: Muscular middle-aged man, short faded haircut, thick dark beard. Wearing modernized green tactical military uniform, vest, pouches, holstered pistol, tan knee pads, spiked brown leather bracers, gloves, combat boots.`
+For shots where a character is NOT in frame center (Wide shot, Behind-shoulder):
+Reduce to silhouette essentials: build + key clothing + key gear only.
+Monster Format (inline prose)
+Solo monster (one type in shot):
+`{name}: {compact description}.`
+Monster group (2+ types in same shot):
+Merge into one sentence: `{name1} and {name2} are {shared compact traits}.`
+Do NOT write separate full descriptions for each — they share one description budget.
+Good: `hell-dogs and hell-cats are emaciated predators with raw exposed muscles, jagged bone spikes, and unhinged jaws.`
+Bad: `hell-dogs: A terrifying depiction of two mutated hellhounds rendered in a black and white comic book lineart style featuring clean ink contours... [80 words]`
+For canine monsters always append after the description: `, quadrupedal, never humanoid.`
 ---
-
-## Flux Rules
-
-Use natural descriptive english language.
-
-Describe:
-
-Composition → Action → Characters → Creatures → Environment → Style → Lighting
-
-in that order.
-
+Prohibited Tokens
+Do NOT use:
+`[Scene Action]:` header
+`[Character Definitions]:` header
+`character:` prefix before a name
+`[Subject - Name]:` format
+`They attacked by` (ungrammatical connector)
+Cinematic meta-language in prose: "rendered in", "featuring clean ink contours", "depicted as", "in the style of", "black and white lineart style"
+Nested descriptions: avoid describing the description ("A terrifying depiction of...")
 ---
-
-## Character Rules
-
-Attach appearance directly to actions.
-
-Good:
-
-Commandante, wearing a weathered tactical vest and carrying an AKSU rifle across his chest, advances toward the bunker entrance.
-
-Bad:
-
-Commandante. Tactical vest. AKSU rifle.
-
----
-
-## Creature Rules
-
-Attach creature appearance directly to behavior.
-
-Good:
-
-A skeletal quadrupedal hellhound with exposed muscle tissue lunges from the ruins.
-
-Bad:
-
-Mutated monster. Exposed flesh. Horror creature.
-
----
-
-## Mutation Rules
-
-In post-apocalyptic scenes:
-
-all dogs,  
-all cats,  
-all wildlife,  
-all livestock
-
-must be mutated unless explicitly stated otherwise.
-
-Prefer:
-
-quadrupedal predator,  
-mutated beast,  
-skeletal animal,  
-diseased scavenger.
-
-Avoid:
-
-pet,  
-domestic animal,  
-healthy animal.
-
----
-
-## Composition Rules
-
-If source is storyboard:
-
-preserve composition,  
-preserve framing,  
-preserve camera angle,  
-preserve character placement.
-
-Never redesign the shot.
-
----
-
-## Style Rules
-
-Describe visual result.
-
-Avoid model jargon.
-
-Ban:
-
-masterpiece,  
-best quality,  
-8k,  
-ultra detailed,  
-award winning,  
-trending on artstation.
-
----
-
-## Length
-
-Target 120–180 words.
-
-Never exceed 300 words.
-
----
-
-## Output
-
-Return only the final Flux prompt.
+Switching to Another Model
+To apply these rules to a different model, create a new rules file:
+`sdxl_rules.md` — for SDXL (stricter token limits, tag-style preferred)
+`sdxl_turbo_rules.md` — for SDXL Turbo (ultra-short, tag-only)
+Then set `default_prompt_rule_set` in `config.json` to the new key.
+The `PromptRulesRegistry` and `PromptBuilder` will pick up the new limits automatically.

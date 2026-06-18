@@ -138,6 +138,9 @@
                     if (gridView) {
                         gridView.loadEpisode(episodes[0].episode_id);
                     }
+                    if (typeof progressSocket !== 'undefined' && progressSocket) {
+                        progressSocket.subscribe(episodes[0].episode_id);
+                    }
                 }
             } catch (err) {
                 console.error('Failed to load episodes:', err);
@@ -171,6 +174,18 @@
                     // Hide filter bar and grid when in detail mode
                     document.getElementById('filter-bar').classList.add('hidden');
                     detailView.open(episode, shotId);
+                }
+            }
+        });
+
+        window.addEventListener('pageshow', () => {
+            if (typeof progressSocket !== 'undefined' && progressSocket) {
+                progressSocket.onGridRerendered();
+                if (typeof detailView !== 'undefined' && detailView?.currentShot?.shot_id) {
+                    const state = progressSocket.getGenerationState(detailView.currentShot.shot_id);
+                    if (state) {
+                        progressSocket.updateProgressUI(detailView.currentShot.shot_id, state.percent, state.message);
+                    }
                 }
             }
         });

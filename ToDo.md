@@ -1,59 +1,102 @@
-## Создана структура и реализована система генерации сторибордов.
 
->[!warning]+ Слабые места:
-> - сборщик промпта  .py забивает мусором промпт, часто не различая персонажей, дубликаты стилей, добавляет конфликтные промпты что создаёт кашу из смеси промптов в разных неожиданных местах, это проблемы логики питона, а не общих правил.
-> - пропускает кадры из-за внутренних конфликтов функций сборки, даже если они были сгенерированы и описаны правильно
-> - пропускает и не создаёт файлы .json ( технический сбой )
-> - создает гибридов "человеко-мутантов" там где не надо
-> - путает позы, путает персонажей
-> - жёстко прописывает таблицу персонажей в файле [prompt_adapter.py], т.е. неадаптивно. Если сценарий поменяется, все персонажи поломаются, история будет разрушена. Пайплайн не выполнится.
-> - Flux2 klein плохо понимает структуру сюжета, он хорошо работает на простых описаниях сцены, хорошо отображает простую походку идущих двух рядом людей, хорошо умеет соблюдать консистентность по референсам, но отвратительно работает с камерой, ракурсами, экшн-сценами, создаёт гибриды, мутанты, соединяет ненужные детали (возможно это баги промптинга)
-> - Пока не работает корректно с адаптированием промпта под SDXL из-за нагромождений в коде конструкций под Flux2 вместо переключения между моделями (не тестировалось подробно, надо доделать тесты) 
-
----
-
->[!tip]+ Сильные стороны:
->- Понимает сумбурный текст, делает неплохую разметку блоков, вмещает большой контекст, следует логике, создаёт сюжетную линию.
->- FLUX2 Klein Консистентно работает с подробными чёткими описаниями в промпте
+📋 Task: Fix Character Registry Integration (Web App)
+Problem
+Web app reads characters from the wrong source. CLI pipeline uses pipeline/character_registry.py which scans database/characters/descriptions/. Web app must use the same logic.
 
 
----
->[!bug]+ Баги:
->- Готовый сториборд:  файл сценария анализа в разметке сториборда наслаивается по координатам под общей сеткой.
->- Flux2 klein рисует шипы торчащие из людей, если прямо не указать в промпте что человек носит casual outfit etc, добавляет людям головы собак, не работает с ракурсами
->- Валидатор путает имена персонажей из-за кириллицы и латиницы (возможно лучше не автоматизировать процесс, а сделать маркеры / альясы / варианты написаниы в файлах ценария или в файле описания персонажа в виде списка свойст. Редактором вручную)
+Step 1: Update API Endpoint — GET /api/characters
+File: web_app/api/characters.py
+Action:
 
----
+    Replace current logic with pipeline.character_registry.CharacterRegistry
+    Registry must scan:
+        database/characters/descriptions/ (characters)
+        database/characters/monsters/ (monsters, if exists)
+    Return JSON array:
 
-## Т.к. некоторые скрипты уже сделаны, надо доработать пайплайн
+    [
+  {"id": "komandante", "name": "Komandante", "type": "character", "aliases": ["commander", "komandante", "comandante", "Команданте"]},
+  {"id": "hell-dog", "name": "Hell Dog", "type": "monster", class: "enemy"}
+]
 
->[!tip]+ Сделать:
->1. доделать или сделать с нуля единичные тесты по:
->	- регенерации промпта
->	- регенерации отдельного кадра с возможностью сменить модель "на лету"
->	- добавить отдельную фичу/модуль: генерации недостающих промптов для персонажей, которые отсутствуют в базе, с возможностью их отдельного редактирования, отправки  в генератор и обратным сохранением в базу в виде описания + референс. Сейчас частично реализован модуль регенерации изображения и тп, но нет логики добавления недостающих или новых персонажей.
->	- модуль должен учитывать генерацию референса не только персонажа, но и локации
->	
->2. Переделать логику пайплайна:
-> 	 - сначала генерируются сюжетные кадры без деталей, но с понятными действиями развитием, адаптировать ракурсы камеры, превью, выделить героев (по цвету для дальнейшей интеграции референса по ним), возможно лайнарт или силуэтный блокинг.
-> 	 - затем, добавив в comfy workflow референс композиции и  рефересные изображения персонажей сгенерировать по ним полноценные кадры
-> 	   
-> 3.  Новый формат сториборда:
-> 	  - Вместо .md > используем HTML в режиме приложения --app, дефолтные значения 1280x720, должно быть легко настраиваемым
-> 	  - Основная страница - сетка из отдельных блоков и небольшой заголовок: номер шота и название сцены. 
-> 	  - По hover - всплывает блок имён персонажей в сцене 
-> 	  - по клику на блок открывается shot_# сториборда на весь экран:
-> 	    - справа от картинки  колонка с промптом (копируемым и редактируемым)
-> 	    - добавляется из выпадающего списка / удаляется персонаж из сцены по клику на его хэштэг 
-> 		-  вместо выбора статуса в .md теперь кнопки (на hover кнопки появляется \*подсказка )
-> 		| `rebuild`    | \* перегенерация промпта (изображение сохраняется) |
-> 		| `regenerate` | \* перегенерация изображения (промпт сохраняется)  |
-> 		| `recreate`   | \* Полная пересборка (промпт + изображение)             |
-> 		- эти кнопки запускают уже существующие функции  перегенерации с очисткой памяти перед загрузкой и тп, но покадрово, а не целиком весь процесс.
-> 	- перед регенерацией изображения нужен радиобаттон выбор из списка: 
-> 		- модели (FLux2 / SDXL)
-> 		- стиля
+Acceptance:
+
+    GET /api/characters returns all entries from database/characters/descriptions/
+    Names resolved through character_registry.py (with alias support)
 
 ---
 
-Это предварительный обзор, план требует уточнения в формате QA
+Step 2: Add "Refresh Character List" Button
+File: web_app/static/js/detail.js
+Action:
+
+    Add button next to character dropdown:
+        <button id="btn-refresh-characters" 
+            title="Refresh characters"
+            class="w-8 h-8 flex items-center justify-center bg-dark-700 text-gray-400 rounded hover:bg-blue-600 hover:text-white transition-colors">
+            🔄
+        </button>
+
+    On click:
+        fetch('/api/characters')
+        Update character dropdown options
+        Save result to localStorage cache
+        Show toast: "Characters updated: N found"
+
+Acceptance:
+
+    Button visible in Detail View (next to "Add Character")
+    Click refreshes list from registry
+    New characters from database/characters/descriptions/ appear immediately
+
+---
+
+Step 3: Create Registry Snapshot Cache
+File: database/registry/characters.json (new)
+Action:
+
+    When GET /api/characters is called (or Refresh button clicked):
+        Scan database/characters/descriptions/ via CharacterRegistry
+        Save snapshot to database/registry/characters.json
+        Format:
+        {
+            "updated": "2026-06-19T01:10:00",
+            "characters": [...],
+            "monsters": [...]
+        }
+
+Acceptance:
+
+    File created on first request
+    Contains all characters and monsters (enemies) from descriptions
+    Used as fast cache for subsequent reads
+
+
+---
+
+Step 4: Unify Data Flow
+Architecture:
+
+database/characters/descriptions/  →  character_registry.py  →  GET /api/characters  →  Web UI
+                                              ↓
+                                    database/registry/characters.json (cache)
+
+Rule: character_registry.py is the single source of truth for both CLI and Web.
+
+---
+
+Step 5: Testing Checklist
+
+    [ ] GET /api/characters returns correct list from database/characters/descriptions/
+    [ ] Refresh button updates dropdown in real-time
+    [ ] database/registry/characters.json created and populated
+    [ ] New character file in database/characters/descriptions/ appears after Refresh
+    [ ] CLI --checkup and Web UI show identical character lists
+
+---
+Execution Order for Cline
+
+1. Update web_app/api/characters.py (use CharacterRegistry)
+2. Add button + logic in web_app/static/js/detail.js
+3. Add snapshot saving to database/registry/characters.json
+4. Test: GET /api/characters returns correct data

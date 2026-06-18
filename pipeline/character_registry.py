@@ -39,6 +39,8 @@ class CharacterRegistry:
         self._monster_descriptions: dict[str, str] = {}
         self._character_images: dict[str, str] = {}
         self._monster_images: dict[str, str] = {}
+        # Entity metadata registry (id → {name, type, aliases})
+        self._entities: list[dict] = []
         self._load_all()
 
     def _load_all(self):
@@ -102,6 +104,21 @@ class CharacterRegistry:
 
         normalized_name = self._normalize_name(entity_name)
 
+        # Determine the canonical id for this entity
+        canon_id = (entity_key or entity_name).lower().strip()
+        canon_id = re.sub(r"[^a-zа-яё0-9\-]", "-", canon_id)
+        canon_id = re.sub(r"-+", "-", canon_id).strip("-")
+
+        # Collect aliases from frontmatter list and transliteration
+        name_list = self._extract_frontmatter_list(content, "name") or []
+        aliases: list[str] = [a for a in name_list if a.lower() != canon_id]
+        # Add transliterated variants as implicit aliases
+        translit_name = self._transliterate(entity_name)
+        if translit_name and translit_name not in aliases:
+            aliases.append(translit_name)
+
+        is_character = not is_monster
+
         if is_monster:
             self._monster_descriptions[normalized_name] = description
             # Also store under transliterated key (bidirectional lookup)
@@ -113,6 +130,17 @@ class CharacterRegistry:
             self._character_descriptions[normalized_name] = description
             # Also store under transliterated key (bidirectional lookup)
             self._store_translit_alternative(self._character_descriptions, normalized_name, description)
+
+        # Register entity metadata (deduplicate by id)
+        existing_ids = {e["id"] for e in self._entities}
+        if canon_id not in existing_ids:
+            self._entities.append({
+                "id": canon_id,
+                "name": name_list[0] if name_list else entity_name,
+                "type": "monster" if is_monster else "character",
+                "aliases": aliases,
+                "description": description,
+            })
 
         print(f"[+] Загружено описание: {entity_name} ({'monster' if is_monster else 'character'})")
 
@@ -136,6 +164,39 @@ class CharacterRegistry:
             line_match = re.match(r"^\s*" + re.escape(field) + r":\s*\"?([^\"]+?)\"?\s*$", line)
             if line_match:
                 return line_match.group(1).strip()
+        return None
+
+    def _extract_frontmatter_list(self, content: str, field: str) -> Optional[list[str]]:
+        """Extract a YAML list field from frontmatter.
+
+        Example:
+            name:
+                - Komandante
+                - Команданте
+        Returns list of strings or None if not found.
+        """
+        fm_match = re.match(r"^---\s*\n(.*?)\n---", content, re.DOTALL)
+        if not fm_match:
+            return None
+        frontmatter = fm_match.group(1)
+
+        # Find the field header line
+        lines = frontmatter.splitlines()
+        for i, line in enumerate(lines):
+            line_stripped = line.strip()
+            if line_stripped.startswith(field + ":") or line_stripped == field + "":
+                # Collect list items (lines starting with "- ")
+                items = []
+                for j in range(i + 1, len(lines)):
+                    item_line = lines[j].strip()
+                    if item_line.startswith("- "):
+                        val = item_line[2:].strip().strip('"').strip("'")
+                        if val:
+                            items.append(val)
+                    elif not item_line.startswith("#"):
+                        # Non-indented non-comment line ends the list
+                        break
+                return items if items else None
         return None
 
     def _extract_description(self, content: str) -> str:
@@ -305,3 +366,99 @@ class CharacterRegistry:
         result.update(self._character_descriptions)
         result.update(self._monster_descriptions)
         return result
+
+    def list_all_entities(self) -> list[dict]:
+        """Return all registered entities with id, name, type, aliases.
+
+        Each entity dict has:
+            - id (str): canonical slug (e.g., 'komandante')
+            - name (str): display name
+            - type ('character'|'monster'): entity kind
+            - aliases (list[str]): alternative names / transliterations
+        """
+        return [dict(e) for e in self._entities]
+
+    def get_entity_by_id(self, entity_id: str) -> Optional[dict]:
+        """Look up an entity by its canonical id."""
+        canon = entity_id.lower().strip()
+        canon = re.sub(r"[^a-zа-яё0-9\-]", "-", canon)
+        canon = re.sub(r"-+", "-", canon).strip("-")
+        for e in self._entities:
+            if e["id"] == canon:
+                return dict(e)
+        # Also try matching against aliases
+        for e in self._entities:
+            if canon in [a.lower() for a in e.get("aliases", [])]:
+                return dict(e)
+        return None
+
+    def get_entity_by_name(self, name: str) -> Optional[dict]:
+        """Look up an entity by any known name (canonical or alias)."""
+        normalized = self._normalize_name(name)
+        translit = self._transliterate(name) if self._normalize_name(name) != name else None
+
+        candidates = [normalized]
+        if translit:
+            candidates.append(self._normalize_name(translit))
+
+        for e in self._entities:
+            if any(c.lower() == e["id"] for c in candidates):
+                return dict(e)
+            if any(
+                a.lower().replace(" ", "").replace("-", "") in normalized.replace(" ", "").replace("-", "")
+                or normalized.replace(" ", "").replace("-", "") in a.lower().replace(" ", "").replace("-", "")
+                for a in e.get("aliases", [])
+            ):
+                return dict(e)
+
+        # Fallback: fuzzy match against aliases
+        name_clean = re.sub(r"[^a-zа-яё0-9]", "", normalized, flags=re.IGNORECASE).lower()
+        if not name_clean:
+            return None
+        for e in self._entities:
+            all_names = [e["id"]] + [a.lower() for a in e.get("aliases", [])]
+            for n in all_names:
+                clean_n = re.sub(r"[^a-zа-яё0-9]", "", n).lower()
+                if name_clean and (name_clean in clean_n or clean_n in name_clean):
+                    return dict(e)
+        return None
+
+    def get_entity_description(self, name_or_id: str) -> Optional[str]:
+        """Get description by entity id or any known alias."""
+        entity = self.get_entity_by_id(name_or_id)
+        if entity:
+            return entity.get("description")
+        entity = self.get_entity_by_name(name_or_id)
+        if entity:
+            return entity.get("description")
+        # Fall back to direct description lookup
+        desc = self.get_description(name_or_id)
+        if desc:
+            return desc
+        return None
+
+    def get_entity_image_path(self, name_or_id: str) -> Optional[str]:
+        """Get character image path by entity id or any known alias."""
+        entity = self.get_entity_by_name(name_or_id)
+        if entity and entity["type"] == "character":
+            for alt in [entity["id"]] + entity.get("aliases", []):
+                img = self.get_character_image_path(alt)
+                if img:
+                    return img
+        return None
+
+    def get_entities_by_type(self, entity_type: str) -> list[dict]:
+        """Get all entities of a given type ('character' or 'monster')."""
+        return [dict(e) for e in self._entities if e["type"] == entity_type]
+
+    def resolve_name_to_id(self, name: str) -> Optional[str]:
+        """Resolve any known name/alias to the canonical id."""
+        entity = self.get_entity_by_name(name)
+        if entity:
+            return entity["id"]
+        # Direct check against registered ids
+        normalized = self._normalize_name(name).lower()
+        for e in self._entities:
+            if e["id"].lower() == normalized:
+                return e["id"]
+        return None

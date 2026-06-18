@@ -1,6 +1,8 @@
 ---
 type: character
-name: Крэкер
+name: 
+    - Крэкер
+    - Kreker
 ---
 
 ### Описание

@@ -1,6 +1,9 @@
 ---
 type: character
-name: Тор
+name: 
+    - Тор
+    - Tor
+    
 ---
 
 ### Описание

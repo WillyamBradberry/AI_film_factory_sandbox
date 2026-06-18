@@ -105,6 +105,8 @@ async def list_shots(episode: str, request: Request):
 
     project_root = request.app.state.project_root
     shots = load_all_shots(project_root, episode)
+    # Sort by shot_number numerically to avoid alphabetical ordering (1, 10, 2, ...).
+    shots.sort(key=lambda s: s.get("shot_number", 0) or 0)
     grid_data = []
     for shot in shots:
         entry = {
@@ -124,7 +126,12 @@ async def list_shots(episode: str, request: Request):
         stage_b = shot.get("render_pipeline", {}).get("stage_b_final", {})
         image_file = stage_b.get("image_file", shot.get("generated_image", ""))
         if image_file:
-            entry["thumbnail_url"] = f"/shots-media/{episode}/{_thumb_name(image_file)}"
+            thumb_rel = f"{_thumb_name(image_file)}"
+            thumb_url = f"/shots-media/{episode}/{thumb_rel}"
+            # Add cache buster based on actual file mtime so stale thumbnails are never served.
+            # When regenerate overwrites the same PNG, thumbnail is rewritten too — this ?v= param changes.
+            full_thumb_path = os.path.join(_get_shots_base(request), episode, "output", thumb_rel)
+            entry["thumbnail_url"] = _add_cache_buster(thumb_url, full_thumb_path)
         else:
             entry["thumbnail_url"] = ""
 
@@ -135,8 +142,22 @@ async def list_shots(episode: str, request: Request):
 
 @router.get("/shot/{episode}/{shot_id}")
 async def get_shot_detail(episode: str, shot_id: str, request: Request):
-    """Get full shot detail (complete v2 JSON)."""
+    """Get full shot detail (complete v2 JSON).
+
+    Adds thumbnail_url with mtime-based cache buster so the detail view
+    always displays freshly regenerated images without a hard refresh.
+    """
     shot = _load_shot(request, episode, shot_id)
+
+    # Ensure thumbnail_url is present with a fresh cache buster.
+    stage_b = shot.get("render_pipeline", {}).get("stage_b_final", {})
+    image_file = stage_b.get("image_file", shot.get("generated_image", ""))
+    if image_file:
+        thumb_rel = _thumb_name(image_file)
+        thumb_url = f"/shots-media/{episode}/{thumb_rel}"
+        full_thumb_path = os.path.join(_get_shots_base(request), episode, "output", thumb_rel)
+        shot["thumbnail_url"] = _add_cache_buster(thumb_url, full_thumb_path)
+
     return JSONResponse(status_code=200, content=shot)
 
 
@@ -412,3 +433,19 @@ def _thumb_name(image_file: str) -> str:
     """
     base, _ = os.path.splitext(image_file)
     return f"{base}_thumb.jpg"
+
+
+def _add_cache_buster(url: str, filepath: str) -> str:
+    """Add a cache-busting query parameter based on file modification time.
+
+    This prevents the browser from serving stale thumbnails after regeneration.
+    """
+    if not url or not filepath:
+        return url
+    try:
+        mtime = os.path.getmtime(filepath)
+        # Use integer timestamp as cache buster (seconds precision is enough)
+        return f"{url}?v={int(mtime)}"
+    except OSError:
+        # Fallback: no cache buster if file doesn't exist yet
+        return url

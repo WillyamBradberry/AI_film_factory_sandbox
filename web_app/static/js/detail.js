@@ -113,11 +113,31 @@ class DetailView {
         const shotNumber = shot.shot_number || parseInt(shotId) || '?';
         const title = shot.title || `Shot ${shotNumber}`;
 
-        // Get image URL
+        // Prefer full-size image from render pipeline, fall back to thumbnail.
         const stageB = shot.render_pipeline?.stage_b_final || {};
+        const fullImageFile = stageB.image_file || shot.generated_image || '';
+        let imageUrl = '';
+
+        if (fullImageFile) {
+            // Use full-size image for detail view
+            imageUrl = `/shots-media/${this.currentEpisode}/${fullImageFile}`;
+        } else {
+            // Fallback to thumbnail only if no full image exists
+            imageUrl = shot.thumbnail_url || '';
+        }
+
+        // If the URL has no query string at all, add a timestamp to prevent caching.
+        if (imageUrl && !imageUrl.includes('?')) {
+            imageUrl += '?v=' + Date.now();
+        }
+
+        const progressState = (typeof progressSocket !== 'undefined' && progressSocket)
+            ? progressSocket.getGenerationState(String(shotId))
+            : null;
+        const isGenerating = !!progressState || ['rebuild', 'regenerate', 'recreate'].includes(shot.status);
+
+        // Check whether Stage A is available for tab switching.
         const stageA = shot.render_pipeline?.stage_a_blocking || {};
-        const imageFile = stageB.image_file || shot.generated_image || '';
-        const imageUrl = imageFile ? `/shots-media/${this.currentEpisode}/${imageFile}` : '';
         const hasStageA = stageA.image_file ? true : false;
 
         // Render style editor asynchronously (loads styles from API)
@@ -154,7 +174,7 @@ class DetailView {
                         </div>
 
                         <!-- Image display -->
-                        <div id="detail-image-container" class="flex-1 flex items-center justify-center p-4 overflow-hidden">
+                        <div id="detail-image-container" class="flex-1 flex items-center justify-center p-4 overflow-hidden relative">
                             ${imageUrl ? `
                                 <img id="detail-image" src="${imageUrl}" 
                                      class="max-w-full max-h-full object-contain cursor-pointer rounded"
@@ -166,6 +186,18 @@ class DetailView {
                                     <div>No image generated yet</div>
                                 </div>
                             `}
+                            ${isGenerating ? `
+                                <div class="generation-progress absolute bottom-4 left-4 right-4 bg-dark-800/90 rounded p-3">
+                                    <div class="flex items-center gap-2 mb-1">
+                                        <div class="loading-spinner !w-4 !h-4"></div>
+                                        <span class="text-xs text-gray-300">${progressState ? progressState.message || 'Processing...' : 'Starting...'}</span>
+                                    </div>
+                                    <div class="w-full bg-dark-600 rounded h-2">
+                                        <div class="bg-blue-500 h-2 rounded transition-all duration-300" style="width: ${progressState ? progressState.percent : 5}%"></div>
+                                    </div>
+                                    <div class="text-right text-xs text-gray-500 mt-1">${progressState ? Math.round(progressState.percent) : 5}%</div>
+                                </div>
+                            ` : ''}
                         </div>
                     </div>
 
@@ -185,6 +217,13 @@ class DetailView {
 
         // Bind events (await since refresh button handler needs async)
         await this.bindEvents(shot);
+
+        if (typeof progressSocket !== 'undefined' && progressSocket && progressSocket.isGenerating(String(shotId))) {
+            const state = progressSocket.getGenerationState(String(shotId));
+            if (state) {
+                progressSocket.updateProgressUI(String(shotId), state.percent, state.message);
+            }
+        }
     }
 
     /**
@@ -251,7 +290,10 @@ class DetailView {
 
         return `
             <div class="character-editor">
-                <h3 class="text-sm font-bold text-white mb-2">👤 Characters</h3>
+                <div class="flex items-center justify-between mb-2">
+                    <h3 class="text-sm font-bold text-white">👤 Characters & Entities</h3>
+                    <button id="btn-manage-entities" class="ml-auto text-xs px-2 py-1 bg-dark-700 rounded hover:bg-blue-600 hover:text-white transition-colors">Manage</button>
+                </div>
                 <div class="flex flex-wrap gap-2 mb-2 min-h-[2rem]" id="char-tags-container">
                     ${charTags}
                     ${enemyTags}
@@ -682,6 +724,11 @@ class DetailView {
             }
         });
 
+        // --- Manage Entities button ---
+        document.getElementById('btn-manage-entities')?.addEventListener('click', () => {
+            this.openEntityManager(shot);
+        });
+
         // Stage tabs (Phase 4 stub)
         document.querySelectorAll('.stage-tab').forEach(tab => {
             tab.addEventListener('click', (e) => {
@@ -694,6 +741,163 @@ class DetailView {
                     t.className = 'px-3 py-1 text-xs rounded bg-dark-700 text-gray-400 hover:bg-dark-600';
                 });
                 e.target.className = 'px-3 py-1 text-xs rounded bg-blue-600 text-white';
+            });
+        });
+    }
+
+    /**
+     * Open entity manager modal/panel for the current shot.
+     */
+    async openEntityManager(shot) {
+        const episode = this.currentEpisode;
+        const shotId = shot.shot_id;
+
+        // Fetch all entities from API
+        let entities = [];
+        try {
+            const resp = await fetch(`/api/entities?episode=${encodeURIComponent(episode)}`);
+            if (!resp.ok) throw new Error('Failed to load entities');
+            const data = await resp.json();
+            entities = Array.isArray(data.entities) ? data.entities : [];
+        } catch (err) {
+            console.error('Error loading entities:', err);
+            this.showFeedback('action-feedback', `Could not load entities: ${err.message}`, 'error');
+            return;
+        }
+
+        // Current entity IDs assigned to this shot
+        const currentChars = new Set(shot.main_characters || []);
+        const currentEnemies = new Set(shot.enemies || []);
+
+        // Build entity rows
+        let entityRows = entities.map(e => {
+            const isMainChar = currentChars.has(e.id);
+            const isEnemy = currentEnemies.has(e.id);
+            const assignedClass = e.type === 'monster' ? 'bg-red-900 text-red-200' : 'bg-blue-900 text-blue-200';
+            const toggleBtnText = isMainChar || isEnemy ? 'Remove' : 'Add';
+            const toggleBtnClass = isMainChar || isEnemy
+                ? 'px-2 py-1 bg-red-700 hover:bg-red-600 text-white rounded text-xs'
+                : 'px-2 py-1 bg-green-700 hover:bg-green-600 text-white rounded text-xs';
+
+            return `
+                <tr class="border-b border-dark-700">
+                    <td class="py-2 pr-3 text-sm">
+                        <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded ${assignedClass} text-xs">
+                            ${e.type === 'monster' ? '👹' : '👤'} ${e.id}
+                        </span>
+                    </td>
+                    <td class="py-2 pr-3 text-sm text-gray-400">${e.name || ''}</td>
+                    <td class="py-2 pr-3 text-sm text-gray-500">${e.description ? (e.description.length > 60 ? e.description.substring(0, 60) + '...' : e.description) : '-'}</td>
+                    <td class="py-2 pl-3 text-right">
+                        <button class="${toggleBtnClass} entity-toggle-btn"
+                                data-entity-id="${e.id}"
+                                data-is-enemy="${e.type === 'monster'}">
+                            ${toggleBtnText}
+                        </button>
+                    </td>
+                </tr>
+            `;
+        }).join('');
+
+        const modal = document.createElement('div');
+        modal.className = 'fixed inset-0 z-[100] bg-black/80 flex items-center justify-center p-4';
+        modal.innerHTML = `
+            <div class="bg-dark-800 rounded-xl shadow-2xl w-full max-w-3xl max-h-[90vh] flex flex-col">
+                <!-- Header -->
+                <div class="flex items-center justify-between px-6 py-4 border-b border-dark-700">
+                    <h2 class="text-lg font-bold text-white">👥 Manage Entities — Shot ${shot.shot_number || shotId}</h2>
+                    <button id="btn-close-entity-modal" class="text-gray-400 hover:text-white text-xl">&times;</button>
+                </div>
+                <!-- Body -->
+                <div class="flex-1 overflow-y-auto px-6 py-4">
+                    <p class="text-xs text-gray-500 mb-3">Click "Add" or "Remove" to toggle entity assignment for this shot.</p>
+                    <table class="w-full text-left">
+                        <thead>
+                            <tr class="text-xs text-gray-500 border-b border-dark-700">
+                                <th class="py-2 pr-3 font-medium">Entity</th>
+                                <th class="py-2 pr-3 font-medium">Name</th>
+                                <th class="py-2 pr-3 font-medium flex-1">Description</th>
+                                <th class="py-2 pl-3 text-right font-medium">Action</th>
+                            </tr>
+                        </thead>
+                        <tbody id="entity-list-body">
+                            ${entityRows}
+                        </tbody>
+                    </table>
+                </div>
+                <!-- Footer -->
+                <div class="flex justify-end gap-3 px-6 py-4 border-t border-dark-700">
+                    <button id="btn-close-entity-modal-footer" class="px-4 py-2 bg-dark-700 text-gray-300 rounded hover:bg-dark-600 text-sm">Close</button>
+                </div>
+            </div>
+        `;
+
+        document.body.appendChild(modal);
+
+        // Close handlers
+        const close = () => {
+            if (modal.parentNode) modal.remove();
+        };
+        modal.querySelector('#btn-close-entity-modal')?.addEventListener('click', close);
+        modal.querySelector('#btn-close-entity-modal-footer')?.addEventListener('click', close);
+        modal.addEventListener('click', (e) => {
+            if (e.target === modal) close();
+        });
+
+        // Toggle handlers
+        modal.querySelectorAll('.entity-toggle-btn').forEach(btn => {
+            btn.addEventListener('click', async () => {
+                const entityId = btn.dataset.entityId;
+                const isEnemy = btn.dataset.isEnemy === 'true';
+                const currentChars = new Set(this.currentShot.main_characters || []);
+                const currentEnemies = new Set(this.currentShot.enemies || []);
+
+                let update = { main_characters: [...currentChars], enemies: [...currentEnemies] };
+
+                if (isMainChar(entityId, currentChars, currentEnemies)) {
+                    // Remove from whatever list it's in
+                    update.main_characters = update.main_characters.filter(c => c !== entityId);
+                    update.enemies = update.enemies.filter(e => e !== entityId);
+                    btn.textContent = 'Add';
+                    btn.className = 'px-2 py-1 bg-green-700 hover:bg-green-600 text-white rounded text-xs entity-toggle-btn';
+                } else {
+                    // Add to appropriate list
+                    if (isEnemy) {
+                        update.enemies.push(entityId);
+                    } else {
+                        update.main_characters.push(entityId);
+                    }
+                    btn.textContent = 'Remove';
+                    btn.className = 'px-2 py-1 bg-red-700 hover:bg-red-600 text-white rounded text-xs entity-toggle-btn';
+                }
+
+                try {
+                    const result = await api.updateCharacters(episode, shotId, update);
+                    this.currentShot = result;
+                    // Update parent container tags without full re-render to avoid modal flicker
+                    const charContainer = document.getElementById('char-tags-container');
+                    if (charContainer) {
+                        const newCharTags = this.currentShot.main_characters.map(c =>
+                            `<span class="inline-flex items-center gap-1 px-2 py-1 rounded bg-blue-900 text-blue-200 text-xs">
+                                ${c}
+                                <button class="remove-char text-blue-400 hover:text-white" data-type="main_characters" data-char="${c}">×</button>
+                            </span>`
+                        ).join('');
+                        const newEnemyTags = this.currentShot.enemies.map(e =>
+                            `<span class="inline-flex items-center gap-1 px-2 py-1 rounded bg-red-900 text-red-200 text-xs">
+                                ${e}
+                                <button class="remove-char text-red-400 hover:text-white" data-type="enemies" data-char="${e}">×</button>
+                            </span>`
+                        ).join('');
+                        charContainer.innerHTML = newCharTags + newEnemyTags || '<span class="text-gray-600 text-xs">No characters assigned</span>';
+                    }
+                } catch (err) {
+                    console.error('Error updating entity assignment:', err);
+                }
+
+                function isMainChar(id, chars, enemies) {
+                    return chars.has(id) || enemies.has(id);
+                }
             });
         });
     }

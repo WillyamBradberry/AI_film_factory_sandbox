@@ -34,6 +34,7 @@ from web_app.api import episodes
 from web_app.api import shots
 from web_app.api import characters
 from web_app.api import websocket
+from web_app.api import entities
 
 
 @asynccontextmanager
@@ -174,6 +175,7 @@ app.include_router(episodes.router, prefix="/api")
 app.include_router(shots.router, prefix="/api")
 app.include_router(characters.router, prefix="/api")
 app.include_router(websocket.router, prefix="/ws")
+app.include_router(entities.router, prefix="/api")
 
 
 @app.get("/api/stylesheet")

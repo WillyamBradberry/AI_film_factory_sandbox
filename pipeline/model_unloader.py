@@ -196,3 +196,24 @@ class ModelUnloader:
             time.sleep(2)
 
         return result
+
+
+def unload_all() -> None:
+    """Standalone compatibility wrapper for vram_manager.py and queue.py.
+    
+    Calls 'lms unload --all' directly via subprocess, same as ModelUnloader._unload_all_via_cli.
+    """
+    import subprocess
+    try:
+        result = subprocess.run(
+            ["lms", "unload", "--all"],
+            capture_output=True, text=True, timeout=30
+        )
+        if result.returncode == 0:
+            print("[+] [unload_all] Все модели выгружены.")
+        else:
+            print(f"[-] [unload_all] lms exit code {result.returncode}: {result.stderr.strip()}")
+    except FileNotFoundError:
+        print("[-] [unload_all] lms не найден в PATH.")
+    except Exception as e:
+        print(f"[-] [unload_all] Ошибка: {e}")

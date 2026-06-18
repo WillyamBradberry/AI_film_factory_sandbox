@@ -120,6 +120,11 @@ class GridView {
         this.container.querySelectorAll('.shot-card').forEach(card => {
             this.observer.observe(card);
         });
+
+        // Re-apply active progress indicators so they survive the re-render.
+        if (typeof progressSocket !== 'undefined' && progressSocket) {
+            progressSocket.onGridRerendered();
+        }
     }
 
     /**
@@ -128,12 +133,37 @@ class GridView {
     renderCard(shot) {
         const shotNumber = shot.shot_number || parseInt(shot.shot_id) || '?';
         const title = shot.title || `Shot ${shotNumber}`;
-        const thumbUrl = shot.thumbnail_url || '';
-        const status = shot.status || 'complete';
-        const state = shot.state || 'ready';
+        let thumbUrl = shot.thumbnail_url || '';
+
+        // The server provides mtime-based cache busters via _add_cache_buster().
+        // If the URL has no query string yet (e.g., missing thumbnail field), add one to prevent caching.
+        if (thumbUrl && !thumbUrl.includes('?')) {
+            thumbUrl += '?v=0';
+        }
+
+        let status = shot.status || 'complete';
+        let state = shot.state || 'ready';
+
+        // Override with generating if there's an active WebSocket generation.
+        if (typeof progressSocket !== 'undefined' && progressSocket && progressSocket.isGenerating(String(shot.shot_id))) {
+            status = 'generating';
+        }
 
         // Status badge
         const statusBadge = this.getStatusBadge(status, state);
+
+        const progressState = (typeof progressSocket !== 'undefined' && progressSocket)
+            ? progressSocket.getGenerationState(String(shot.shot_id))
+            : null;
+        const isGenerating = !!progressState || ['rebuild', 'regenerate', 'recreate'].includes(status);
+        const generatingOverlay = isGenerating ? `
+            <div class="progress-overlay absolute inset-0 bg-black/20 flex items-center justify-center pointer-events-none">
+                <div class="flex items-center gap-2 bg-dark-900/80 px-3 py-2 rounded-lg">
+                    <div class="loading-spinner !w-5 !h-5"></div>
+                    <span class="text-white text-sm font-bold">${progressState ? `${progressState.message || 'Generating...'} ${Math.round(progressState.percent)}%` : 'Generating...'}</span>
+                </div>
+            </div>
+        ` : '';
 
         // Characters
         const charTags = (shot.characters || []).map(c =>
@@ -152,7 +182,7 @@ class GridView {
                  data-episode="${this.currentEpisode}">
 
                 ${thumbUrl ? `
-                    <img data-src="${thumbUrl}"
+                    <img src="${thumbUrl}"
                          class="w-full h-auto object-cover aspect-video bg-dark-700"
                          alt="${title}"
                          loading="lazy">
@@ -202,10 +232,11 @@ class GridView {
      */
     getStatusBadge(status, state) {
         const badges = {
-            'complete': { emoji: '✓', color: 'bg-green-600', text: 'text-white' },
-            'rebuild': { emoji: '🔧', color: 'bg-yellow-600', text: 'text-white' },
-            'regenerate': { emoji: '🎨', color: 'bg-blue-600', text: 'text-white' },
-            'recreate': { emoji: '🔄', color: 'bg-red-600', text: 'text-white' },
+            'complete': { emoji: '\u2713', color: 'bg-green-600', text: 'text-white' },
+            'rebuild': { emoji: '\uD83D\uDD27', color: 'bg-yellow-600', text: 'text-white' },
+            'regenerate': { emoji: '\uD83C\uDFA8', color: 'bg-blue-600', text: 'text-white' },
+            'recreate': { emoji: '\uD83D\uDD04', color: 'bg-red-600', text: 'text-white' },
+            'generating': { emoji: '\uD83C\uDFA8', color: 'bg-blue-600', text: 'text-white' },
         };
 
         const badge = badges[status] || { emoji: '?', color: 'bg-gray-600', text: 'text-white' };

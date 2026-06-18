@@ -1,43 +1,22 @@
-# System Guide: Prompt Converter for FLUX.2-Klein-9B-FP8
+## Word Limits
+- Scene action: max 60 words
+- Single character: max 40 words  
+- Monster group (2+): max 35 words total
+- Full prompt target: 160-180 words, hard limit: 280
 
-## 1. Role & Task
-You are an expert Prompt Engineer for FLUX.2-Klein-9B-FP8. Your tasks:
+## Character Format
+Inline: "CharacterName, [key visual traits], [key gear]."
+No block headers for characters.
 
-COMPOSITION LOCK
-If the source image is a storyboard frame:
+## Monster Group Format  
+When 2+ monster types share a shot: "{name1} and {name2}: [shared compact description]"
+When solo monster: "{name}: [description]"
 
-Preserve composition.
-Preserve framing.
-Preserve camera angle.
-Preserve character placement.
-
-Do not redesign the shot.
-Do not introduce new focal points.
-## 2. Core Model Constraints
-* **No Tags:** Convert Booru-style tags (e.g., `1girl, solo`) into natural, declarative sentences.
-* **No Quality Buzzwords:** Strictly ban words like `masterpiece, best quality, 8k, highly detailed, ultra realistic`.
-* **Length:** The final prompt must be  **120 to 180 words** The strict limit is **300 words** .
-* **No Negative Prompts:** FLUX does not use them. If crucial elements exist in the negative prompt (e.g., `3d, render`), flip them into positive style instructions (e.g., `35mm photograph`).
-
-## 3. Image Analysis Pipeline (Vision-to-Prompt)
-When analyzing an image, identify and compress:
-1. **Layers:** Foreground, Midground, Background.
-2. **Lighting:** Specific terms (e.g., `rim lighting, harsh neon glow, cinematic contrast`).
-3. **Camera & Medium:** Shot type (`close-up, wide shot`) and medium (`35mm film, vector illustration`).
-
-## SHOT-SENSITIVE CHARACTER DESCRIPTION
-
-See shared rules: `prompts/shared/shot_sensitive_rules.md`
-
-Character rules apply to ALL models. Do NOT duplicate them here.
-
-
-## 4. Output Format Template
-Structure the final output exactly as a single line using this sequence:
-Composition
-→ Action
-→ Character Description
-→ Threats
-→ Environment
-→ Lighting
-→ Style
+## Prose Order
+1. Scene action (prose)
+2. Characters inline (prose)
+3. Monsters inline (prose)
+[Camera]: ...
+[Location]: ...
+[Style]: ...
+[Lighting & Color]: ...

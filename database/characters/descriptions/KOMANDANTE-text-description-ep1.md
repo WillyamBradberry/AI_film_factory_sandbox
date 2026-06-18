@@ -1,6 +1,9 @@
 ---
 type: character
-name: Komandante
+name: 
+    - Komandante
+    - Команданте
+    
 ---
 ## Komandante description
 

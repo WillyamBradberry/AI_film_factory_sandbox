@@ -27,6 +27,50 @@ class ProgressSocket {
         this.onError = null;
         this.onStatusChange = null;
         this.onConnected = null;
+
+        /** Active generation state store (persists outside DOM). Map<shotId, {percent, message, stage}> */
+        this.activeGenerations = new Map();
+
+        // Restore active generations from sessionStorage (survives page navigation in the same tab).
+        this._restoreFromSession();
+
+        // Hook for Grid View to inject progress into newly rendered cards.
+        this.onCardRendered = null;
+
+        // Save active generations to sessionStorage before page unload.
+        window.addEventListener('beforeunload', () => this._persistToSession());
+    }
+
+    /**
+     * Persist active generations to sessionStorage so they survive
+     * accidental navigation (e.g. pressing left arrow) & coming back.
+     */
+    _persistToSession() {
+        const data = {};
+        for (const [shotId, state] of this.activeGenerations) {
+            data[shotId] = state;
+        }
+        try {
+            sessionStorage.setItem('progressSocket_activeGenerations', JSON.stringify(data));
+        } catch (e) {
+            // sessionStorage may be full or unavailable — silently ignore.
+        }
+    }
+
+    /**
+     * Restore active generations from sessionStorage on page load.
+     */
+    _restoreFromSession() {
+        try {
+            const raw = sessionStorage.getItem('progressSocket_activeGenerations');
+            if (!raw) return;
+            const data = JSON.parse(raw);
+            for (const [shotId, state] of Object.entries(data)) {
+                this.activeGenerations.set(shotId, state);
+            }
+        } catch (e) {
+            // Corrupted or missing data — silently ignore.
+        }
     }
 
     /**
@@ -147,6 +191,9 @@ class ProgressSocket {
      * Handle incoming messages.
      */
     handleMessage(msg) {
+        // Normalize shot_id to string once — server may send number, DOM/Map expects string.
+        const progressShotId = msg.shot_id !== undefined ? String(msg.shot_id) : null;
+
         switch (msg.type) {
             case 'connected':
                 console.log('[WS] Server:', msg.message);
@@ -157,31 +204,48 @@ class ProgressSocket {
                 break;
 
             case 'progress':
+                if (progressShotId === null) break;
+                // Persist generation state outside DOM so progress survives re-renders.
+                this.activeGenerations.set(progressShotId, {
+                    percent: msg.percent,
+                    message: msg.message || '',
+                    stage: msg.stage || '',
+                });
+
                 if (this.onProgress) {
-                    this.onProgress(msg.shot_id, msg.percent, msg.message, msg.stage);
+                    this.onProgress(progressShotId, msg.percent, msg.message, msg.stage);
                 }
-                this.updateProgressUI(msg.shot_id, msg.percent, msg.message);
+                this.updateProgressUI(progressShotId, msg.percent, msg.message);
                 break;
 
             case 'complete':
+                if (progressShotId === null) break;
+                // Remove from active generations store.
+                this.activeGenerations.delete(progressShotId);
+
                 if (this.onComplete) {
-                    this.onComplete(msg.shot_id, msg.image_url);
+                    this.onComplete(progressShotId, msg.image_url);
                 }
-                this.handleComplete(msg.shot_id, msg.image_url);
+                this.handleComplete(progressShotId, msg.image_url);
                 break;
 
             case 'error':
+                if (progressShotId === null) break;
+                // Remove from active generations store on error.
+                this.activeGenerations.delete(progressShotId);
+
                 if (this.onError) {
-                    this.onError(msg.shot_id, msg.message);
+                    this.onError(progressShotId, msg.message);
                 }
-                this.handleError(msg.shot_id, msg.message);
+                this.handleError(progressShotId, msg.message);
                 break;
 
             case 'status_change':
+                const statusShotId = String(msg.shot_id);
                 if (this.onStatusChange) {
-                    this.onStatusChange(msg.shot_id, msg.status);
+                    this.onStatusChange(statusShotId, msg.status);
                 }
-                this.updateStatusUI(msg.shot_id, msg.status);
+                this.updateStatusUI(statusShotId, msg.status);
                 break;
 
             case 'pong':
@@ -220,9 +284,9 @@ class ProgressSocket {
      * Update the progress bar for a shot card.
      */
     updateProgressUI(shotId, percent, message) {
-        // Update grid card
-        const card = document.querySelector(`.shot-card[data-shot-id="${shotId}"]`);
-        if (card) {
+        // Update ALL grid cards matching this shotId (grid view may show them)
+        const cards = document.querySelectorAll(`.shot-card[data-shot-id="${shotId}"]`);
+        for (const card of cards) {
             let progressBar = card.querySelector('.progress-bar');
             if (!progressBar) {
                 progressBar = document.createElement('div');
@@ -231,6 +295,29 @@ class ProgressSocket {
                 card.appendChild(progressBar);
             }
             progressBar.style.width = `${percent}%`;
+
+            // Update status badge to show generating state on the card itself
+            const badge = card.querySelector('[data-status]');
+            if (badge) {
+                const roundedPercent = Math.round(percent);
+                badge.className = 'absolute top-2 right-2 px-2 py-1 text-xs rounded bg-blue-600 text-white status-badge';
+                badge.textContent = `\uD83C\uDFA8 ${roundedPercent}%`;
+                badge.dataset.status = 'generating';
+            }
+
+            // Add a small spinner overlay if not present
+            let spinnerOverlay = card.querySelector('.progress-overlay');
+            if (!spinnerOverlay) {
+                spinnerOverlay = document.createElement('div');
+                spinnerOverlay.className = 'progress-overlay absolute inset-0 bg-black/20 flex items-center justify-center pointer-events-none';
+                card.appendChild(spinnerOverlay);
+            }
+            spinnerOverlay.innerHTML = `
+                <div class="flex items-center gap-2 bg-dark-900/80 px-3 py-2 rounded-lg">
+                    <div class="loading-spinner !w-5 !h-5"></div>
+                    <span class="text-white text-sm font-bold">${message || 'Generating...'} ${Math.round(percent)}%</span>
+                </div>
+            `;
         }
 
         // Update detail view if open
@@ -257,37 +344,84 @@ class ProgressSocket {
     }
 
     /**
-     * Handle task completion — refresh image.
+     * Handle task completion — refresh image, update all grid cards.
      */
-    handleComplete(shotId, imageUrl) {
-        // Remove progress bars
+    async handleComplete(shotId, imageUrl) {
+        // Remove progress bars and overlay from ALL matching cards
         document.querySelectorAll(`.shot-card[data-shot-id="${shotId}"] .progress-bar`).forEach(el => el.remove());
+        document.querySelectorAll(`.shot-card[data-shot-id="${shotId}"] .progress-overlay`).forEach(el => el.remove());
 
         const detailContainer = document.getElementById('detail-image-container');
         if (detailContainer) {
             detailContainer.querySelectorAll('.generation-progress').forEach(el => el.remove());
         }
 
-        // Refresh image in grid
-        const card = document.querySelector(`.shot-card[data-shot-id="${shotId}"]`);
-        if (card) {
+        // Reload shot data from the server to get fresh thumbnail URLs with updated cache busters.
+        // This ensures grid cards re-render with new thumbnails instead of stale cached ones.
+        try {
+            const episode = document.getElementById('episode-selector')?.value;
+            if (episode && typeof api !== 'undefined' && api.getShots) {
+                const shots = await api.getShots(episode);
+
+                // Update the grid's internal shot data and re-render so all thumbnails use fresh cache-busted URLs.
+                if (typeof gridView !== 'undefined' && gridView) {
+                    gridView.shots = shots;
+                    gridView.applyFilter();
+                }
+
+                // Update DOM images for the completed shot with a fresh cache buster to bypass any in-flight browser cache.
+                const cards = document.querySelectorAll(`.shot-card[data-shot-id="${shotId}"]`);
+                for (const card of cards) {
+                    const img = card.querySelector('img');
+                    if (img && imageUrl) {
+                        // Use a unique timestamp to ensure the request is never cached.
+                        img.src = imageUrl + (imageUrl.includes('?') ? '&' : '?') + 'ts=' + Date.now();
+                    }
+                    // Remove generating overlay if still present
+                    const overlay = card.querySelector('.progress-overlay');
+                    if (overlay) overlay.remove();
+
+                    // Update status badge back to complete
+                    const badge = card.querySelector('[data-status]');
+                    if (badge) {
+                        badge.className = 'absolute top-2 right-2 px-2 py-1 text-xs rounded bg-green-600 text-white status-badge';
+                        badge.textContent = '\u2713 complete';
+                        badge.dataset.status = 'complete';
+                    }
+                }
+
+                // Update the toast with the new image URL for consistency.
+                if (imageUrl) {
+                    showToast(`✅ Shot ${shotId} complete`, 'success');
+                    return;
+                }
+            }
+        } catch (err) {
+            console.error('[WS] Failed to reload shot data after completion:', err);
+        }
+
+        // Fallback: if reload failed or episode not available, do a direct DOM update.
+        const cards = document.querySelectorAll(`.shot-card[data-shot-id="${shotId}"]`);
+        for (const card of cards) {
             const img = card.querySelector('img');
             if (img && imageUrl) {
-                // Add cache buster
-                const cacheBuster = `?ts=${Date.now()}`;
-                img.src = imageUrl + cacheBuster;
+                img.src = imageUrl + '?ts=' + Date.now();
             }
-            // Update status badge
+            // Remove generating overlay if still present
+            const overlay = card.querySelector('.progress-overlay');
+            if (overlay) overlay.remove();
+
+            // Update status badge back to complete
             const badge = card.querySelector('[data-status]');
             if (badge) {
                 badge.className = 'absolute top-2 right-2 px-2 py-1 text-xs rounded bg-green-600 text-white status-badge';
-                badge.textContent = '✓ complete';
+                badge.textContent = '\u2713 complete';
+                badge.dataset.status = 'complete';
             }
         }
 
         // Refresh detail view if open
         if (detailView && detailView.currentShot?.shot_id === shotId) {
-            // Reload shot data
             setTimeout(() => {
                 if (detailView.currentEpisode && shotId) {
                     detailView.open(detailView.currentEpisode, shotId);
@@ -338,6 +472,91 @@ class ProgressSocket {
                 badge.textContent = `${b.emoji} ${status}`;
                 badge.dataset.status = status;
             }
+        }
+    }
+
+    // --- Active Generation Persistence Helpers ---
+
+    /** Check whether a shot is currently being generated. */
+    isGenerating(shotId) {
+        return this.activeGenerations.has(shotId);
+    }
+
+    /** Get the current generation state for a shot (returns null if not generating). */
+    getGenerationState(shotId) {
+        return this.activeGenerations.get(shotId) || null;
+    }
+
+    /**
+     * Inject active progress UI into a single card DOM element.
+     * Called by GridView after rendering each card during re-render.
+     */
+    injectProgressIntoCard(card) {
+        const shotId = card.getAttribute('data-shot-id');
+        if (!shotId || !this.activeGenerations.has(shotId)) return;
+
+        const state = this.activeGenerations.get(shotId);
+        const percent = Math.round(state.percent);
+        const message = state.message || 'Generating...';
+
+        // Progress bar at bottom of card
+        let progressBar = card.querySelector('.progress-bar');
+        if (!progressBar) {
+            progressBar = document.createElement('div');
+            progressBar.className = 'progress-bar absolute bottom-0 left-0 h-1 bg-blue-500 transition-all duration-300';
+            card.style.position = 'relative';
+            card.appendChild(progressBar);
+        }
+        progressBar.style.width = `${state.percent}%`;
+
+        // Status badge — showing generating state
+        const badge = card.querySelector('[data-status]');
+        if (badge) {
+            badge.className = 'absolute top-2 right-2 px-2 py-1 text-xs rounded bg-blue-600 text-white status-badge';
+            badge.textContent = `\uD83C\uDFA8 ${percent}%`;
+            badge.dataset.status = 'generating';
+        }
+
+        // Spinner overlay if not present
+        let spinnerOverlay = card.querySelector('.progress-overlay');
+        if (!spinnerOverlay) {
+            spinnerOverlay = document.createElement('div');
+            spinnerOverlay.className = 'progress-overlay absolute inset-0 bg-black/20 flex items-center justify-center pointer-events-none';
+            card.appendChild(spinnerOverlay);
+        }
+        spinnerOverlay.innerHTML = `
+            <div class="flex items-center gap-2 bg-dark-900/80 px-3 py-2 rounded-lg">
+                <div class="loading-spinner !w-5 !h-5"></div>
+                <span class="text-white text-sm font-bold">${message} ${percent}%</span>
+            </div>
+        `;
+    }
+
+    /**
+     * Refresh progress UI for all currently visible cards.
+     * Called by GridView after every re-render to restore progress on generating shots.
+     */
+    refreshAllProgressUI() {
+        if (this.activeGenerations.size === 0) return;
+
+        const generatingShotIds = Array.from(this.activeGenerations.keys());
+        for (const shotId of generatingShotIds) {
+            const cards = document.querySelectorAll(`.shot-card[data-shot-id="${shotId}"]`);
+            for (const card of cards) {
+                this.injectProgressIntoCard(card);
+            }
+        }
+    }
+
+    /**
+     * Called by GridView after each render to re-apply progress indicators.
+     */
+    onGridRerendered() {
+        if (this.activeGenerations.size === 0) return;
+
+        const allCards = document.querySelectorAll('.shot-card');
+        for (const card of allCards) {
+            this.injectProgressIntoCard(card);
         }
     }
 }

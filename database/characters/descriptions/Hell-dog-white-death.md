@@ -2,9 +2,6 @@
 type: monster
 sub_type: hell_dog
 entity_key: hell-dog-white-death
-model_origin: realvisxl_v50
-target_model: flux2_klein
-style: lineart
 ---
 
 ### 🖼️ Визуальный референс
