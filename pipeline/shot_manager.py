@@ -231,6 +231,11 @@ class ShotManager:
 
         shot["final_prompt"] = new_prompt
 
+        # Also update v2 prompt block
+        if "prompt" not in shot:
+            shot["prompt"] = {"generated": "", "edited": "", "active": "generated"}
+        shot["prompt"]["generated"] = new_prompt
+
         # Update status: rebuild → regenerate (needs new image)
         if shot.get("status") == STATUS_REBUILD:
             shot["status"] = STATUS_REGENERATE
@@ -243,7 +248,9 @@ class ShotManager:
         print(f"[+] [ShotManager] Prompt rebuilt for shot {shot_id}")
         return True
 
-    def regenerate_image(self, shot_id: str, episode_folder: str) -> bool:
+    def regenerate_image(self, shot_id: str, episode_folder: str,
+                          model: Optional[str] = None,
+                          style: Optional[str] = None) -> bool:
         """Regenerate only the image for a shot.
 
         Uses ComfyUI to regenerate the image.
@@ -252,6 +259,8 @@ class ShotManager:
         Args:
             shot_id: Shot ID to regenerate.
             episode_folder: Episode folder name.
+            model: Model name (e.g. 'flux2', 'sdxl'). If None, uses shot's current_model.
+            style: Style profile ID. If None, uses shot's current style.
 
         Returns:
             True if successful.
@@ -263,30 +272,50 @@ class ShotManager:
             print(f"[-] [ShotManager] Shot {shot_id} not found in {episode_folder}")
             return False
 
-        final_prompt = shot.get("final_prompt", "")
+        prompt_block = shot.get("prompt", {})
+        active = prompt_block.get("active", "generated")
+        final_prompt = prompt_block.get(active, prompt_block.get("generated", ""))
         if not final_prompt:
-            print(f"[-] [ShotManager] Shot {shot_id} has no final_prompt. Run rebuild first.")
+            final_prompt = shot.get("final_prompt", "")
+
+        if not final_prompt:
+            print(f"[-] [ShotManager] Shot {shot_id} has no prompt. Run rebuild first.")
             return False
 
         print(f"[~] [ShotManager] Regenerating image for shot {shot_id}...")
 
-        # Generate image filename
-        target_style = self.config.get("target_style", "Terminator 1")
-        model_short = "flux2"
-        style_short = target_style.lower().replace(" ", "_")
+        # Use provided model/style or fall back to shot config
+        if model is None:
+            model = shot.get("render_pipeline", {}).get("current_model", "flux2")
+        if style is None:
+            style = shot.get("style", {}).get("profile_id", "comic_black_white")
+
+        # Generate image filename with model and style
+        model_short = model
+        style_short = style.replace(" ", "_")
         suffix_tag = f"_{model_short}_{style_short}"
         img_filename = f"shot_{shot_id}{suffix_tag}.png"
         img_path = os.path.join(shots_dir, img_filename)
 
-        # Load style block
-        style_block = load_style_from_template(target_style)
+        # Load style block using style_loader
+        # Map style profile to a style template name
+        try:
+            style_block = load_style_from_template(style)
+        except Exception:
+            print(f"[~] [ShotManager] Style '{style}' not found, using default")
+            style_block = load_style_from_template(self.config.get("target_style", "Terminator 1"))
+
+        # Map model short name to actual model filename
+        model_filename = self.config.get("graphics_model", TARGET_GRAPHICS_MODEL)
+        if model == "sdxl":
+            model_filename = self.config.get("sdxl_model", "realvisxl_v50.safetensors")
 
         # Generate
         gen_result = self.comfy.generate_image(
             prompt=final_prompt,
             shot_id=shot_id,
             output_path=img_path,
-            model_name=self.config.get("graphics_model", TARGET_GRAPHICS_MODEL),
+            model_name=model_filename,
             style_block=style_block,
         )
 
@@ -297,26 +326,56 @@ class ShotManager:
         shot["status"] = STATUS_COMPLETE
         shot["generated_image"] = img_filename
 
+        # Update v2 render_pipeline
+        if "render_pipeline" not in shot:
+            shot["render_pipeline"] = {}
+        shot["render_pipeline"]["current_model"] = model
+        if "stage_b_final" not in shot["render_pipeline"]:
+            shot["render_pipeline"]["stage_b_final"] = {}
+        shot["render_pipeline"]["stage_b_final"]["image_file"] = img_filename
+        shot["render_pipeline"]["stage_b_final"]["status"] = "complete"
+
+        # Update style
+        if "style" not in shot:
+            shot["style"] = {}
+        shot["style"]["profile_id"] = style
+
         self._save_shot(shots_dir, shot)
         self._update_md_card(shots_dir, shot)
 
-        print(f"[+] [ShotManager] Image regenerated for shot {shot_id}")
+        print(f"[+] [ShotManager] Image regenerated for shot {shot_id} (model={model}, style={style})")
         return True
 
-    def recreate_shot(self, shot_id: str, episode_folder: str) -> bool:
+    def recreate_shot(self, shot_id: str, episode_folder: str,
+                       model: Optional[str] = None,
+                       style: Optional[str] = None) -> bool:
         """Full recreate: rebuild prompt + regenerate image.
 
         Args:
             shot_id: Shot ID to recreate.
             episode_folder: Episode folder name.
+            model: Model name for regeneration.
+            style: Style profile ID for regeneration.
 
         Returns:
             True if both steps succeeded.
         """
         print(f"[~] [ShotManager] Full recreate for shot {shot_id}...")
+
+        # Update model/style in shot before rebuild
+        if model or style:
+            shots_dir = _episode_shots_dir(self.base_dir, episode_folder)
+            shot = self._load_single_shot(shots_dir, shot_id)
+            if shot:
+                if model:
+                    shot.setdefault("render_pipeline", {})["current_model"] = model
+                if style:
+                    shot.setdefault("style", {})["profile_id"] = style
+                self._save_shot(shots_dir, shot)
+
         if not self.rebuild_prompt(shot_id, episode_folder):
             return False
-        if not self.regenerate_image(shot_id, episode_folder):
+        if not self.regenerate_image(shot_id, episode_folder, model=model, style=style):
             return False
 
         # Mark as complete

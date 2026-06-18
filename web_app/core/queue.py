@@ -1,0 +1,382 @@
+"""
+In-memory async task queue for shot processing (rebuild/regenerate/recreate).
+
+Features:
+    - Single-threaded async worker loop
+    - Processes one task at a time (configurable)
+    - Calls existing pipeline functions via asyncio.to_thread
+    - Broadcasts progress via events.py
+    - VRAM management between tasks (preflight/postflight with ComfyUI)
+"""
+
+import asyncio
+import os
+import sys
+from collections import deque
+from typing import Optional, Callable
+
+# Ensure project root is on sys.path before any pipeline imports
+PROJECT_ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+if PROJECT_ROOT not in sys.path:
+    sys.path.insert(0, PROJECT_ROOT)
+
+from web_app.core import events
+from pipeline import shot_serializer
+from pipeline.shot_manager import ShotManager
+
+
+# Globals
+task_queue: deque[dict] = deque()
+worker_task: Optional[asyncio.Task] = None
+lock = asyncio.Lock()
+is_running = False
+shot_manager: Optional[ShotManager] = None
+base_dir = PROJECT_ROOT
+config: dict = {}
+comfyui_server: str = "http://127.0.0.1:8188"
+
+
+def init(base_dir_path: str, app_config: dict) -> None:
+    """Initialize the queue with project paths and config.
+
+    Args:
+        base_dir_path: Project root directory.
+        app_config: Full config dict (for web settings).
+    """
+    global base_dir, config, shot_manager, comfyui_server
+    base_dir = base_dir_path
+    config = app_config
+    shot_manager = ShotManager(base_dir, config)
+    # Read ComfyUI server address from config
+    comfyui_cfg = app_config.get("comfyui", {})
+    if comfyui_cfg:
+        host = comfyui_cfg.get("host", "127.0.0.1")
+        port = str(comfyui_cfg.get("port", 8188))
+        comfyui_server = f"http://{host}:{port}"
+
+
+async def start_worker() -> None:
+    """Start the background worker loop."""
+    global worker_task, is_running
+    if is_running:
+        return
+    is_running = True
+    worker_task = asyncio.create_task(_worker_loop())
+    print("[+] Queue worker started")
+
+
+async def stop_worker() -> None:
+    """Stop the background worker loop."""
+    global worker_task, is_running
+    is_running = False
+    if worker_task:
+        worker_task.cancel()
+        try:
+            await worker_task
+        except asyncio.CancelledError:
+            pass
+        worker_task = None
+    print("[+] Queue worker stopped")
+
+
+def enqueue(episode: str, shot_id: str, action: str, params: dict = None) -> str:
+    """Add a task to the queue.
+
+    Args:
+        episode: Episode folder name.
+        shot_id: Shot ID to process.
+        action: One of 'rebuild', 'regenerate', 'recreate'.
+        params: Optional dict with model, style, force params.
+
+    Returns:
+        Status string ('queued' or 'busy').
+    """
+    for task in task_queue:
+        if task["episode"] == episode and task["shot_id"] == shot_id:
+            return "already_queued"
+
+    task = {
+        "episode": episode,
+        "shot_id": shot_id,
+        "action": action,
+        "params": params or {},
+    }
+    task_queue.append(task)
+    print(f"[+] Queued {action} for {episode}/shot_{shot_id}")
+    return "queued"
+
+
+def get_queue_length() -> int:
+    """Get current queue length."""
+    return len(task_queue)
+
+
+async def _worker_loop() -> None:
+    """Main worker loop — processes tasks one at a time.
+
+    VRAM management strategy:
+      - Before each task: preflight (free ComfyUI VRAM for LM Studio analysis)
+      - After each task: postflight (unload all models to free GPU)
+      - When idle: auto-unload after timeout
+    """
+    global is_running
+
+    idle_unload_seconds = config.get("web", {}).get("idle_unload_seconds", 60)
+    idle_since = 0.0
+
+    while is_running:
+        if task_queue:
+            task = task_queue.popleft()
+            idle_since = 0.0
+
+            # VRAM preflight: free ComfyUI models before LM Studio loads for analysis
+            await _vram_preflight()
+
+            try:
+                await _process_task(task)
+            finally:
+                # VRAM postflight: unload all models after processing
+                await _vram_postflight()
+
+        else:
+            if idle_since == 0.0:
+                idle_since = asyncio.get_event_loop().time()
+            elif asyncio.get_event_loop().time() - idle_since > idle_unload_seconds:
+                await _unload_models()
+                idle_since = 0.0
+
+            await asyncio.sleep(0.5)
+
+
+async def _vram_preflight() -> None:
+    """Free ComfyUI VRAM before LM Studio loads (sync code in executor)."""
+    loop = asyncio.get_event_loop()
+    try:
+        # Import here to avoid circular imports at module level
+        from pipeline.comfy_client import ComfyUIClient
+
+        comfy = ComfyUIClient(server_address=comfyui_server)
+        if not await _run_sync(comfy.is_available, 5):
+            print(f"[~] VRAM: ComfyUI не запущен — пропускаю preflight.")
+            return
+
+        loaded = await _run_sync(comfy.get_loaded_models, 5)
+        if not loaded:
+            print("[~] VRAM: ComfyUI свободна, preflight пропускаю.")
+            return
+
+        print(f"[~] VRAM: Комфьюи загружено {len(loaded)} моделей. Освобождаю VRAM...")
+        await _run_sync(comfy.free_memory)
+        # Give it a moment to complete
+        await asyncio.sleep(1)
+        print("[+] VRAM: VRAM освобождена перед задачей.")
+
+    except Exception as e:
+        print(f"[-] VRAM preflight error: {e}")
+
+
+async def _vram_postflight() -> None:
+    """Unload all models from GPU after processing (sync code in executor)."""
+    loop = asyncio.get_event_loop()
+    try:
+        # Try to unload via ComfyUI first, then fall back to pipeline unloader
+        from pipeline.comfy_client import ComfyUIClient
+
+        comfy = ComfyUIClient(server_address=comfyui_server)
+        loaded = await _run_sync(comfy.get_loaded_models, 5)
+        if loaded:
+            print(f"[~] VRAM: {len(loaded)} моделей загружено. Выгружаю...")
+            await _run_sync(comfy.free_memory)
+
+        # Also unload via pipeline model_unloader for safety
+        from pipeline.model_unloader import unload_all
+        await asyncio.to_thread(unload_all)
+        print("[+] VRAM: Все модели выгружены.")
+
+    except Exception as e:
+        print(f"[-] VRAM postflight error: {e}")
+
+
+async def _run_sync(func, *args):
+    """Run a synchronous function in the event loop executor."""
+    loop = asyncio.get_event_loop()
+    return await loop.run_in_executor(None, func, *args)
+
+
+async def _process_task(task: dict) -> None:
+    """Process a single task from the queue.
+
+    Args:
+        task: Task dict with episode, shot_id, action, params.
+    """
+    episode = task["episode"]
+    shot_id = task["shot_id"]
+    action = task["action"]
+    params = task["params"]
+
+    shots_dir = os.path.join(base_dir, "storyboard", "shots", episode)
+    shot = shot_serializer.load_shot_json(shots_dir, shot_id)
+
+    if not shot:
+        await events.broadcast(shot_id, {
+            "type": "error",
+            "shot_id": shot_id,
+            "message": f"Shot {shot_id} not found in {episode}"
+        })
+        return
+
+    print(f"[~] Processing {action} for {episode}/shot_{shot_id}...")
+
+    await events.broadcast(shot_id, {
+        "type": "progress",
+        "shot_id": shot_id,
+        "stage": "stage_b_final",
+        "percent": 0,
+        "message": f"Starting {action}..."
+    })
+
+    success = False
+    max_retries = 3
+
+    for attempt in range(max_retries):
+        try:
+            async with lock:
+                if action == "rebuild":
+                    if shot_manager:
+                        success = await asyncio.to_thread(
+                            shot_manager.rebuild_prompt, shot_id, episode
+                        )
+                        if success:
+                            shot = shot_serializer.load_shot_json(shots_dir, shot_id)
+
+                elif action == "regenerate":
+                    model = params.get("model", config.get("web", {}).get("default_model", "flux2"))
+                    style = params.get("style", config.get("web", {}).get("default_style", "comic_black_white"))
+                    await events.broadcast(shot_id, {
+                        "type": "progress",
+                        "shot_id": shot_id,
+                        "stage": "stage_b_final",
+                        "percent": 10,
+                        "message": f"Regenerating with {model}..."
+                    })
+                    if shot_manager:
+                        shot["render_pipeline"]["current_model"] = model
+                        shot["style"]["profile_id"] = style
+                        shot_serializer.save_shot_json(shots_dir, shot)
+                        success = await asyncio.to_thread(
+                            _regenerate_with_params, shot_id, episode, model, style
+                        )
+
+                elif action == "recreate":
+                    model = params.get("model", config.get("web", {}).get("default_model", "flux2"))
+                    style = params.get("style", config.get("web", {}).get("default_style", "comic_black_white"))
+                    if shot_manager:
+                        shot["render_pipeline"]["current_model"] = model
+                        shot["style"]["profile_id"] = style
+                        shot_serializer.save_shot_json(shots_dir, shot)
+                        success_rebuild = await asyncio.to_thread(
+                            shot_manager.rebuild_prompt, shot_id, episode
+                        )
+                        if success_rebuild:
+                            success = await asyncio.to_thread(
+                                _regenerate_with_params, shot_id, episode, model, style
+                            )
+                        else:
+                            success = False
+
+            if success:
+                break
+
+        except Exception as e:
+            if attempt < max_retries - 1:
+                wait = 2 ** attempt
+                print(f"[-] Retry {attempt + 1}/{max_retries} for {action} {episode}/shot_{shot_id} after {wait}s: {e}")
+                await asyncio.sleep(wait)
+            else:
+                print(f"[-] Final error for {action} {episode}/shot_{shot_id}: {e}")
+                # Reset status on final error
+                try:
+                    shot = shot_serializer.load_shot_json(shots_dir, shot_id)
+                    if shot:
+                        shot["status"] = "complete"
+                        shot_serializer.save_shot_json(shots_dir, shot)
+                except Exception:
+                    pass
+                success = False
+
+    # Save shot state
+    shot = shot_serializer.load_shot_json(shots_dir, shot_id)
+
+    image_file = ""
+    if shot:
+        stage_b = shot.get("render_pipeline", {}).get("stage_b_final", {})
+        image_file = stage_b.get("image_file", shot.get("generated_image", ""))
+
+    if success:
+        await events.broadcast(shot_id, {
+            "type": "complete",
+            "shot_id": shot_id,
+            "stage": "stage_b_final",
+            "image_url": f"/shots-media/{episode}/{image_file}" if image_file else "",
+            "percent": 100
+        })
+        await events.broadcast(shot_id, {
+            "type": "status_change",
+            "shot_id": shot_id,
+            "status": "complete"
+        })
+        print(f"[+] {action} complete for {episode}/shot_{shot_id}")
+    else:
+        await events.broadcast(shot_id, {
+            "type": "error",
+            "shot_id": shot_id,
+            "message": f"{action} failed — check pipeline logs"
+        })
+        print(f"[-] {action} failed for {episode}/shot_{shot_id}")
+
+
+def _regenerate_with_params(shot_id: str, episode: str, model: str, style: str) -> bool:
+    """Regenerate image with specific model and style parameters.
+
+    Args:
+        shot_id: Shot ID.
+        episode: Episode folder.
+        model: Model name (e.g. 'flux2').
+        style: Style profile ID.
+
+    Returns:
+        True if successful.
+    """
+    if not shot_manager:
+        return False
+
+    shots_dir = os.path.join(base_dir, "storyboard", "shots", episode)
+    shot = shot_serializer.load_shot_json(shots_dir, shot_id)
+    if not shot:
+        return False
+
+    shot["render_pipeline"]["current_model"] = model
+    shot["style"]["profile_id"] = style
+    shot_serializer.save_shot_json(shots_dir, shot)
+
+    return shot_manager.regenerate_image(shot_id, episode, model=model, style=style)
+
+
+async def _unload_models() -> None:
+    """Unload all models from GPU when queue is idle."""
+    try:
+        # First unload via ComfyUI if available
+        from pipeline.comfy_client import ComfyUIClient
+
+        comfy = ComfyUIClient(server_address=comfyui_server)
+        loaded = await _run_sync(comfy.get_loaded_models, 5)
+        if loaded:
+            print(f"[~] Idle unload: {len(loaded)} моделей загружено. Выгружаю...")
+            await _run_sync(comfy.free_memory)
+
+        # Also unload via pipeline model_unloader
+        from pipeline.model_unloader import unload_all
+        await asyncio.to_thread(unload_all)
+        print("[~] Models unloaded (idle timeout)")
+    except Exception as e:
+        print(f"[-] Failed to unload models on idle: {e}")

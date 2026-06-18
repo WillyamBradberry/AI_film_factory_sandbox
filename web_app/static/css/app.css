@@ -1,0 +1,81 @@
+/* AI Film Factory — Custom Styles */
+
+/* Scrollbar styling */
+::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+}
+::-webkit-scrollbar-track {
+    background: transparent;
+}
+::-webkit-scrollbar-thumb {
+    background: #2f3347;
+    border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+    background: #3f4357;
+}
+
+/* Shot card animations */
+.shot-card {
+    transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+.shot-card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+}
+
+/* Status badges */
+.status-badge {
+    font-size: 0.65rem;
+    line-height: 1;
+}
+
+/* Loading spinner */
+.loading-spinner {
+    border: 2px solid rgba(255, 255, 255, 0.1);
+    border-top-color: #3b82f6;
+    border-radius: 50%;
+    width: 24px;
+    height: 24px;
+    animation: spin 0.8s linear infinite;
+}
+@keyframes spin {
+    to { transform: rotate(360deg); }
+}
+
+/* Light theme overrides */
+html:not(.dark) .bg-dark-900 { background-color: #f8fafc; }
+html:not(.dark) .bg-dark-800 { background-color: #f1f5f9; }
+html:not(.dark) .bg-dark-700 { background-color: #e2e8f0; }
+html:not(.dark) .bg-dark-600 { background-color: #cbd5e1; }
+html:not(.dark) .text-gray-200 { color: #1e293b; }
+html:not(.dark) .text-gray-300 { color: #334155; }
+html:not(.dark) .text-gray-400 { color: #475569; }
+html:not(.dark) .text-gray-500 { color: #64748b; }
+html:not(.dark) .text-white { color: #0f172a; }
+html:not(.dark) .border-dark-600 { border-color: #cbd5e1; }
+
+/* Progress bar */
+.progress-bar {
+    transition: width 0.3s ease;
+}
+
+/* Toast animation */
+#toast-container > div {
+    animation: slideIn 0.3s ease, fadeOut 0.3s ease 3.7s;
+}
+@keyframes slideIn {
+    from { transform: translateX(100%); opacity: 0; }
+    to { transform: translateX(0); opacity: 1; }
+}
+@keyframes fadeOut {
+    from { opacity: 1; }
+    to { opacity: 0; }
+}
+
+/* Textarea focus */
+textarea:focus, input:focus, select:focus {
+    outline: none;
+    ring: 2px solid #3b82f6;
+}

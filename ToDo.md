@@ -1,61 +1,59 @@
+## Создана структура и реализована система генерации сторибордов.
+
+>[!warning]+ Слабые места:
+> - сборщик промпта  .py забивает мусором промпт, часто не различая персонажей, дубликаты стилей, добавляет конфликтные промпты что создаёт кашу из смеси промптов в разных неожиданных местах, это проблемы логики питона, а не общих правил.
+> - пропускает кадры из-за внутренних конфликтов функций сборки, даже если они были сгенерированы и описаны правильно
+> - пропускает и не создаёт файлы .json ( технический сбой )
+> - создает гибридов "человеко-мутантов" там где не надо
+> - путает позы, путает персонажей
+> - жёстко прописывает таблицу персонажей в файле [prompt_adapter.py], т.е. неадаптивно. Если сценарий поменяется, все персонажи поломаются, история будет разрушена. Пайплайн не выполнится.
+> - Flux2 klein плохо понимает структуру сюжета, он хорошо работает на простых описаниях сцены, хорошо отображает простую походку идущих двух рядом людей, хорошо умеет соблюдать консистентность по референсам, но отвратительно работает с камерой, ракурсами, экшн-сценами, создаёт гибриды, мутанты, соединяет ненужные детали (возможно это баги промптинга)
+> - Пока не работает корректно с адаптированием промпта под SDXL из-за нагромождений в коде конструкций под Flux2 вместо переключения между моделями (не тестировалось подробно, надо доделать тесты) 
+
 ---
 
-> ✅ **All tasks completed** (2026-06-17). P0–P6 refactoring is fully implemented and deployed.
+>[!tip]+ Сильные стороны:
+>- Понимает сумбурный текст, делает неплохую разметку блоков, вмещает большой контекст, следует логике, создаёт сюжетную линию.
+>- FLUX2 Klein Консистентно работает с подробными чёткими описаниями в промпте
 
-**Task: Refactor Project Structure + Implement Shot Status System + New CLI Modes**
 
-### 1. Folder Structure Update (User already moved the folder)
+---
+>[!bug]+ Баги:
+>- Готовый сториборд:  файл сценария анализа в разметке сториборда наслаивается по координатам под общей сеткой.
+>- Flux2 klein рисует шипы торчащие из людей, если прямо не указать в промпте что человек носит casual outfit etc, добавляет людям головы собак, не работает с ракурсами
+>- Валидатор путает имена персонажей из-за кириллицы и латиницы (возможно лучше не автоматизировать процесс, а сделать маркеры / альясы / варианты написаниы в файлах ценария или в файле описания персонажа в виде списка свойст. Редактором вручную)
 
-- Move shots folder inside storyboard → new path: storyboard/shots
-- Update **ALL** paths in the codebase from shots/ to storyboard/shots/
+---
 
-### 2. Changes to Individual Shot Files (shot_N.json or shot_N.md)
+## Т.к. некоторые скрипты уже сделаны, надо доработать пайплайн
 
-For every shot file:
+>[!tip]+ Сделать:
+>1. доделать или сделать с нуля единичные тесты по:
+>	- регенерации промпта
+>	- регенерации отдельного кадра с возможностью сменить модель "на лету"
+>	- добавить отдельную фичу/модуль: генерации недостающих промптов для персонажей, которые отсутствуют в базе, с возможностью их отдельного редактирования, отправки  в генератор и обратным сохранением в базу в виде описания + референс. Сейчас частично реализован модуль регенерации изображения и тп, но нет логики добавления недостающих или новых персонажей.
+>	- модуль должен учитывать генерацию референса не только персонажа, но и локации
+>	
+>2. Переделать логику пайплайна:
+> 	 - сначала генерируются сюжетные кадры без деталей, но с понятными действиями развитием, адаптировать ракурсы камеры, превью, выделить героев (по цвету для дальнейшей интеграции референса по ним), возможно лайнарт или силуэтный блокинг.
+> 	 - затем, добавив в comfy workflow референс композиции и  рефересные изображения персонажей сгенерировать по ним полноценные кадры
+> 	   
+> 3.  Новый формат сториборда:
+> 	  - Вместо .md > используем HTML в режиме приложения --app, дефолтные значения 1280x720, должно быть легко настраиваемым
+> 	  - Основная страница - сетка из отдельных блоков и небольшой заголовок: номер шота и название сцены. 
+> 	  - По hover - всплывает блок имён персонажей в сцене 
+> 	  - по клику на блок открывается shot_# сториборда на весь экран:
+> 	    - справа от картинки  колонка с промптом (копируемым и редактируемым)
+> 	    - добавляется из выпадающего списка / удаляется персонаж из сцены по клику на его хэштэг 
+> 		-  вместо выбора статуса в .md теперь кнопки (на hover кнопки появляется \*подсказка )
+> 		| `rebuild`    | \* перегенерация промпта (изображение сохраняется) |
+> 		| `regenerate` | \* перегенерация изображения (промпт сохраняется)  |
+> 		| `recreate`   | \* Полная пересборка (промпт + изображение)             |
+> 		- эти кнопки запускают уже существующие функции  перегенерации с очисткой памяти перед загрузкой и тп, но покадрово, а не целиком весь процесс.
+> 	- перед регенерацией изображения нужен радиобаттон выбор из списка: 
+> 		- модели (FLux2 / SDXL)
+> 		- стиля
 
-- **Remove** the property final_prompt (no longer needed).
-- **Add** new status field: "status": "complete"
-  Possible values:
-	- complete
-	- rebuild (regenerate prompt only)
-	- regenerate (regenerate image only)
-	- recreate (full recreate: prompt + image)
-	  
-### 3. New Shot Management Functions
+---
 
-Implement the following functions (preferably in a new or existing shot_manager.py or inside director_agent.py):
-
-- rebuild_prompt(shot_id) — Regenerate only the prompt for a shot when status is rebuild
-- regenerate_image(shot_id) — Send request to ComfyUI to regenerate only the image when status is regenerate
-- recreate_shot(shot_id) — Fully recreate both prompt and image when status is recreate
-
-### 4. New CLI Arguments for server.py
-
-Add support for these command-line parameters:
-python server.py --draft ideas_test      # Use ideas_test.md with higher priority than config file
-python server.py --comfy                 # Run only the image generation stage (skip analysis)
-python server.py --checkhealth           # Health check: verify "Full Scenario Analysis" and consistency with existing shots
-python server.py --checkup               # Check all shots by status and automatically trigger rebuild/regenerate/recreate as needed
-
-### 5. Detailed Requirements
-
-- Update all import paths and file operations to the new storyboard/shots structure.
-- When loading/saving shots, handle the new status field.
-- --checkhealth should:
-    - Check if "Full Scenario Analysis" file exists
-    - Compare mentioned shots/locations/characters in the analysis vs actual shot files and report mismatches.
-- --checkup should:
-    - Scan all shots
-    - If status ≠ complete, automatically run the corresponding action (rebuild, regenerate, or recreate)
-    - Update the main template / analysis file accordingly.
-
-### 6. Documentation Updates
-
-- Rewrite AI_Film_Factory_Sandbox/PROJECT_MATRIX.md
-- Update all running guides / README with the new CLI commands and usage examples.
-  
-**After finishing, please show me:**
-
-1. Updated server.py (main changes)
-2. Example of new shot_001.json structure
-3. Updated PROJECT_MATRIX.md (relevant sections)
+Это предварительный обзор, план требует уточнения в формате QA

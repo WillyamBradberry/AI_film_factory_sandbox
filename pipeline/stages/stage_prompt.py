@@ -156,6 +156,12 @@ def run_stage_prompt(
         shot["final_prompt"] = final_prompt
         shot["reference_images"] = ref_images or []
         ensure_status_field(shot)
+
+        # Ensure v2 prompt block exists
+        if "prompt" not in shot:
+            shot["prompt"] = {"generated": "", "edited": "", "active": "generated"}
+        shot["prompt"]["generated"] = final_prompt
+
         valid_shots.append(shot)
 
     print(f"[+] STAGE 3: Промпты собраны для {len(valid_shots)} кадров ({failed_shots} ошибок, {len(shots_list) - len(valid_shots) - failed_shots} пропущено)")

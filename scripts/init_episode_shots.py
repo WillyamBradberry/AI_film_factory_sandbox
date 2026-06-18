@@ -82,7 +82,7 @@ def parse_analysis_md(analysis_path: str) -> list[dict]:
 
         # Extract description (full text after header until next ## or end)
         desc_m = re.search(
-            r'(?:Описание|Режиссерское описание|Краткое описание):\s*\n(.*?)(?=\n##|\n\*\*|\Z)',
+            r'###\s*🎬\s*(?:Режиссерское\s+описание|Описание|Краткое\s+описание)?\s*\n(.*?)(?=\n##|\n\*\*|\Z)',
             part, re.DOTALL
         )
         if desc_m:
@@ -92,6 +92,28 @@ def parse_analysis_md(analysis_path: str) -> list[dict]:
         cam_m = re.search(r'\*\*(?:Камера|Тип кадра):\*\*\s*(.*?)(?:\n|$)', part)
         if cam_m:
             shot["camera"] = cam_m.group(1).strip()
+
+        # v2 structure (only set if not already present)
+        if "render_pipeline" not in shot:
+            shot["render_pipeline"] = {
+                "current_model": "flux2",
+                "stage_a_blocking": {
+                    "image_file": "",
+                    "style_profile": "line_art_blocking",
+                    "status": "pending"
+                },
+                "stage_b_final": {
+                    "image_file": "",
+                    "style_profile": "comic_black_white",
+                    "status": "pending",
+                    "controlnet_weight": 0.75,
+                    "ip_adapter_enabled": False
+                }
+            }
+        if "style" not in shot:
+            shot["style"] = {"profile_id": "comic_black_white", "override_tags": ""}
+        if "prompt" not in shot:
+            shot["prompt"] = {"generated": "", "edited": "", "active": "generated"}
 
         shots.append(shot)
 

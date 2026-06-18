@@ -261,6 +261,13 @@ def run_pipeline_with_stages(
             return
         stage3 = run_stage_prompt(shots_list, config, BASE_DIR)
         shots_list = stage3.get("shots_list", shots_list)
+        # Save updated shots with prompts to JSON
+        from pipeline.shot_serializer import save_shot_json
+        shots_dir = os.path.join(BASE_DIR, "storyboard", "shots", episode_folder)
+        for shot in shots_list:
+            if isinstance(shot, dict):
+                save_shot_json(shots_dir, shot)
+        print(f"[+] Saved {len(shots_list)} shots with prompts to {shots_dir}")
     else:
         print(f"[~] Пропуск Stage 3 (Prompt): min_stage={min_stage}, max_stage={max_stage}")
         # Auto-detect: if shots lack final_prompt, run Stage 3 automatically
@@ -270,6 +277,13 @@ def run_pipeline_with_stages(
                 print("[~] Кадры без final_prompt — автозапуск Stage 3 (Prompt)...")
                 stage3 = run_stage_prompt(shots_list, config, BASE_DIR)
                 shots_list = stage3.get("shots_list", shots_list)
+                # Save updated shots with prompts to JSON
+                from pipeline.shot_serializer import save_shot_json
+                shots_dir = os.path.join(BASE_DIR, "storyboard", "shots", episode_folder)
+                for shot in shots_list:
+                    if isinstance(shot, dict):
+                        save_shot_json(shots_dir, shot)
+                print(f"[+] Saved {len(shots_list)} shots with prompts to {shots_dir}")
                 print(f"[+] Stage 3 выполнен автоматически: {len(shots_list)} промптов собрано")
 
     # --- Review checkpoint (Stage 3.5) ---
@@ -391,10 +405,30 @@ Examples:
         "--episode", type=str, default=None,
         help="Episode folder (used with --checkup, --checkhealth, --stage 4)"
     )
+    parser.add_argument(
+        "--app", action="store_true",
+        help="Start the web UI (FastAPI + Uvicorn) instead of CLI pipeline"
+    )
 
     args = parser.parse_args()
 
     config = load_config(CONFIG_DIR)
+
+    # Handle --app (web UI mode)
+    if args.app:
+        from web_app.core.lock import check_lock
+        check_lock()
+        print("[+] Starting AI Film Factory Web UI...")
+        import uvicorn
+        # Ensure web_app is importable
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+        from web_app.app import app
+        web_config = config.get("web", {})
+        port = web_config.get("port", 8080)
+        host = web_config.get("host", "0.0.0.0")
+        print(f"[+] Web UI available at http://{host}:{port}")
+        uvicorn.run(app, host=host, port=port)
+        sys.exit(0)
 
     # Handle --comfy (shortcut for --stage 4 --no-pause)
     if args.comfy:

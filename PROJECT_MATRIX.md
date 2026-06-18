@@ -1,6 +1,6 @@
 # AI Film Factory Project Matrix
 
-> Last updated: 2026-06-17 (P0–P6 refactoring complete)
+ > Last updated: 2026-06-18 (v2.1 — new pipeline modules added)
 
 ## Directory Structure
 
@@ -16,10 +16,32 @@ AI_Film_Factory_Sandbox/
 │   ├── characters/             #   character descriptions, sheets
 │   └── locations/              #   location descriptions
 │
-├── storyboard/                 # NEW: storyboard output
-│   └── shots/                  #   shot files (.json + .md cards)
+├── web_app/                    # NEW: Web UI (FastAPI + SPA)
+│   ├── app.py                  #   FastAPI factory + lifespan
+│   ├── api/                    #   Route modules
+│   │   ├── episodes.py         #     GET /api/episodes
+│   │   ├── shots.py            #     Shot CRUD + actions (16 endpoints)
+│   │   ├── characters.py       #     GET /api/characters
+│   │   └── websocket.py        #     WS /ws/progress
+│   ├── core/                   #   Shared logic
+│   │   ├── config.py           #     WebConfig typed loader
+│   │   ├── lock.py             #     pipeline.lock management
+│   │   ├── queue.py            #     Async task queue + worker
+│   │   └── events.py           #     WebSocket broadcast manager
+│   ├── static/
+│   │   ├── index.html          #     Tailwind SPA (grid + detail views)
+│   │   ├── css/app.css         #     Custom styles + themes
+│   │   └── js/
+│   │       ├── api.js          #     HTTP API client
+│   │       ├── grid.js         #     Shot grid (lazy load, filters)
+│   │       ├── detail.js       #     Split-pane editor
+│   │       └── ws.js           #     WebSocket client
+│   └── templates/              #     (ready for future use)
+│
+├── storyboard/                 # Storyboard output
+│   └── shots/                  #   shot files (.json — canonical state)
 │       ├── epizod_1/           #   per-episode folders
-│       │   ├── shot_001.json   #   canonical shot state
+│       │   ├── shot_001.json   #   canonical shot state (v2 schema)
 │       │   ├── shot_001.md     #   Obsidian card (rendered)
 │       │   └── prompts_review.md
 │       └── full_analysis_*.md  #   analysis files
@@ -31,7 +53,7 @@ AI_Film_Factory_Sandbox/
 │   └── templates/              #   scene templates (scene_templates.json)
 │
 ├── pipeline/                   # CORE CODE
-│   ├── server.py               # Orchestrator (CLI entry point)
+│   ├── server.py               # Orchestrator (CLI entry point, --app flag)
 │   ├── server_utils.py         # Shared utilities
 │   ├── stages/                 # Pipeline stages
 │   │   ├── stage_analysis.py   #   Stage 1: scenario analysis
@@ -40,8 +62,8 @@ AI_Film_Factory_Sandbox/
 │   │   ├── stage_render.py     #   Stage 4: ComfyUI rendering
 │   │   └── stage_prompt_review.py  # Stage 3.5: editor review
 │   │
-│   ├── shot_serializer.py      # NEW: JSON read/write + ShotStatus enum
-│   ├── shot_manager.py         # NEW: rebuild/regenerate/recreate/checkup
+│   ├── shot_serializer.py      # JSON read/write, upcast v1→v2
+│   ├── shot_manager.py         # rebuild/regenerate/recreate/checkup
 │   ├── prompt_builder.py       # 7-block prompt assembler
 │   ├── prompt_validator.py     # Validation layer (errors + warnings)
 │   ├── prompt_adapter.py       # Controlled vocabulary + conflict resolution
@@ -54,10 +76,13 @@ AI_Film_Factory_Sandbox/
 │   ├── director_agent.py       # Director agent (scenario analysis)
 │   ├── canvas_layout.py        # Obsidian Canvas generator
 │   ├── style_loader.py         # Style template loader
-│   └── prompt_rules.py         # Prompt rule system
+│   ├── prompt_rules.py         # Prompt rule system
+│   ├── load_prompt.py          # Load system prompts from Markdown files (+ YAML frontmatter)
+│   ├── md2json.py              # Markdown→JSON parser for Stage 1 (story analysis) + Stage 2 (shot detail)
+│   └── translit.py             # Unified transliteration table: latin names → Cyrillic + NAME_ALIASES
 │
 ├── scripts/                    # Utility scripts
-│   └── init_episode_shots.py   # NEW: bootstrap .json from analysis
+│   └── init_episode_shots.py   # bootstrap .json from analysis
 │
 ├── skills/                     # Agent/model skill prompts
 │   ├── agents/                 #   director, writer system prompts
@@ -68,52 +93,84 @@ AI_Film_Factory_Sandbox/
 │   └── test_prompt_builder.py  #   9 tests for prompt architecture
 │
 ├── templates/                  # Workflow templates
-├── config/                     # Configuration (config.json)
+├── config/                     # Configuration (config.json + web section)
 ├── docs/                       # Documentation
+│   └── logs/
+│       └── report.md           #   Storyboard UI refactoring report
 └── static/                     # Static assets
 ```
 
-## Shot Status Model
+## v2 JSON Shot Schema
 
-Each shot has a `status` field in its `.json` file:
-
-| Status | Description | Action |
-|--------|-------------|--------|
-| `complete` | Shot is fully done (prompt + image) | Skip |
-| `rebuild` | Regenerate prompt only (keep image) | `shot_manager.rebuild_prompt()` |
-| `regenerate` | Regenerate image only (keep prompt) | `shot_manager.regenerate_image()` |
-| `recreate` | Full recreate: prompt + image | `shot_manager.recreate_shot()` |
-
-### Lifecycle
-
-```
-[analysis] → Stage 1-2 → [shots without prompts]
-    ↓
-Stage 3 (prompt) → [shots with final_prompt, status=complete]
-    ↓
-Stage 4 (render) → [shots with image, status=complete]
-    ↓
-Editor review → --checkup → rebuild/regenerate as needed
-```
-
-## JSON Shot Structure
-
-Example `shot_001.json`:
+Example `shot_001.json` (v2.0):
 
 ```json
 {
+  "schema_version": "2.0",
+  "uuid": "8b4e2c14-76df-4abc-99aa-e06914bb3d12",
   "shot_id": "001",
+  "shot_number": 1,
+  "scene_id": "scene_001",
+  "episode_id": "epizod_1",
+  "title": "Abandoned Garage - Ambush",
+
+  "state": "ready",
   "status": "complete",
+
   "location": "Ruined Garage",
-  "main_characters": ["Komandante"],
+  "main_characters": ["komandante"],
   "enemies": ["hell-dog-white-death"],
+
   "cinematic_description": "Komandante aims rifle at charging hell-dog from behind cover.",
   "camera": "Above the waist shot",
-  "final_prompt": "[Scene Action]: Komandante stands up from behind cover...\n[Character Definitions]: Komandante: Muscular middle-aged man...\n[Composition]: Komandante in foreground, aiming right...\n[Camera]: Above the waist shot\n[Location]: Ruined Garage\n[Style]: Create the image as a black and white line art comic book panel.\n[Lighting]: harsh daylight",
-  "generated_image": "shot_001_flux2_terminator_1.png",
+  "lighting": "harsh daylight",
+
+  "prompt": {
+    "generated": "[Scene Action]: ...",
+    "edited": "",
+    "active": "generated"
+  },
+
+  "style": {
+    "profile_id": "comic_black_white",
+    "override_tags": ""
+  },
+
+  "render_pipeline": {
+    "current_model": "flux2",
+    "stage_a_blocking": {
+      "image_file": "",
+      "style_profile": "line_art_blocking",
+      "status": "pending"
+    },
+    "stage_b_final": {
+      "image_file": "shot_001_final.png",
+      "style_profile": "comic_black_white",
+      "status": "complete",
+      "controlnet_weight": 0.75,
+      "ip_adapter_enabled": false
+    }
+  },
+
+  "references": {
+    "character_refs": ["Komandante_face.png"],
+    "location_refs": [],
+    "composition_refs": []
+  },
+
+  "generated_image": "shot_001_final.png",
   "reference_images": ["Komandante.png"]
 }
 ```
+
+### State + Status Dual Model
+
+- **`state`** — Lifecycle: `draft → ready → generated → approved → archived`
+- **`status`** — Operation: `complete | rebuild | regenerate | recreate`
+
+### Migration v1 → v2
+
+Automatic upcast on read in `shot_serializer.py`. First write via UI/CLI converts file to v2 permanently.
 
 ## CLI Commands
 
@@ -135,6 +192,14 @@ python pipeline/server.py --stage 4 --no-pause
 # Run specific stage
 python pipeline/server.py --stage 1    # Analysis only
 python pipeline/server.py --stage 3    # Prompt only
+```
+
+### Web UI
+
+```bash
+# Start web UI (FastAPI + Uvicorn)
+python pipeline/server.py --app
+# → http://localhost:8080
 ```
 
 ### Shortcuts
@@ -170,30 +235,67 @@ python scripts/init_episode_shots.py --status rebuild  # Mark all as needing reb
 
 ## Key Modules
 
+### Core Pipeline
+
 | Module | Purpose |
 |--------|---------|
-| `server.py` | CLI orchestrator — parses args, runs stages 1-4, `--checkhealth`, `--checkup`, `--comfy` |
+| `server.py` | CLI orchestrator — `--stage`, `--checkhealth`, `--checkup`, `--comfy`, `--app` |
 | `server_utils.py` | Shared utilities: config loading, title/extract helpers, filename sanitization |
-| `shot_serializer.py` | JSON read/write, `ShotStatus` enum, migration `.md → .json`, `load_all_shots()` |
-| `shot_manager.py` | `rebuild_prompt()`, `regenerate_image()`, `recreate_shot()`, `checkup()`, `healthcheck()` |
+| `shot_serializer.py` | JSON read/write, v1→v2 upcast, `ShotStatus` enum |
+| `shot_manager.py` | `rebuild_prompt()`, `regenerate_image(model, style)`, `recreate_shot()`, `checkup()`, `healthcheck()` |
 | `prompt_builder.py` | 7-block prompt assembly (Scene, Characters, Composition, Camera, Location, Style, Lighting) |
 | `prompt_validator.py` | Validation: character coverage, no `character:` prefix, no mixed language, no conflicts |
-| `prompt_adapter.py` | Controlled vocabulary (5 shot types), conflict resolution, monster suffix injection, character description filtering by visible body parts |
+| `prompt_adapter.py` | Controlled vocabulary (5 shot types), conflict resolution, monster suffix injection |
 | `character_registry.py` | Character/monster registry — loads and resolves character descriptions |
 | `reference_manager.py` | Character card references — resolves `[[entity_key]]` in prompts |
-| `comfy_client.py` | ComfyUI WebSocket client with 600s timeout + retry (3 attempts, exponential backoff), VRAM management, model load/unload |
-| `model_unloader.py` | VRAM management — automatic GPU memory cleanup between shots |
-| `ai_provider.py` | LLM abstraction layer — unified interface for Gemini / LM Studio providers |
+| `comfy_client.py` | ComfyUI WebSocket client with 600s timeout + retry, VRAM management |
+| `model_unloader.py` | VRAM management — automatic GPU memory cleanup |
+| `ai_provider.py` | LLM abstraction — unified interface for Gemini / LM Studio |
 | `director_agent.py` | Director agent for scenario analysis (Stage 1) |
-| `canvas_layout.py` | Obsidian Canvas `.canvas` grid generator (6-column layout) |
-| `style_loader.py` | Style template loader — reads visual style templates from `prompts/styles/` |
-| `prompt_rules.py` | Prompt rule system — loads model-specific rule sets (flux2, sdxl, etc.) |
-| `stage_analysis.py` | Stage 1: LLM-driven scenario breakdown → shot list |
-| `stage_detail.py` | Stage 2: shot validation, analysis `.md` save |
-| `stage_prompt.py` | Stage 3: builds prompts via PromptBuilder, auto-validates |
-| `stage_prompt_review.py` | Stage 3.5: editor review file generation with status icons (✅🔧🎨🔄) |
-| `stage_render.py` | Stage 4: renders images via ComfyUI, saves `.md` cards + `.json` per shot |
-| `lm_studio_client.py` | LM Studio API client — LLM completions + reasoning mode |
+| `style_loader.py` | Style template loader — reads visual style templates |
+| `prompt_rules.py` | Prompt rule system — model-specific rule sets |
+| `load_prompt.py` | Load system prompts from Markdown files (+ YAML frontmatter stripping) |
+| `md2json.py` | Markdown→JSON parser for Stage 1 (story analysis) + Stage 2 (shot detailing) |
+| `translit.py` | Unified transliteration table: latin names → Cyrillic, NAME_ALIASES, get_translit_variants |
+
+### Web UI (web_app/)
+
+| Module | Purpose |
+|--------|---------|
+| `app.py` | FastAPI factory, lifespan (lock/queue), static files, thumbnails |
+| `api/episodes.py` | `GET /api/episodes` — list episodes with shot counts |
+| `api/shots.py` | Shot CRUD: grid list, detail, prompt/characters/metadata/style PATCH, rebuild/regenerate/recreate POST, approve/archive |
+| `api/characters.py` | `GET /api/characters` — list from database/characters/ |
+| `api/websocket.py` | `WS /ws/progress` — subscribe to episode, receive progress/complete/error |
+| `core/lock.py` | `pipeline.lock` — prevents concurrent CLI + UI access |
+| `core/config.py` | `WebConfig` — typed access to `config.json["web"]` |
+| `core/queue.py` | Async task queue — processes rebuild/regenerate/recreate, broadcasts progress |
+| `core/events.py` | WebSocket event bus — subscribe/broadcast by episode |
+| `static/index.html` | Tailwind SPA — grid view, detail view, filters, theme toggle |
+| `static/js/api.js` | HTTP API client (all endpoints) |
+| `static/js/grid.js` | Shot grid — responsive CSS grid, lazy loading, hover overlay, filters |
+| `static/js/detail.js` | Split-pane editor — prompt, characters, metadata, style, actions |
+| `static/js/ws.js` | WebSocket client — progress bars, auto-refresh, exponential backoff reconnect |
+
+## Web UI API Endpoints (20 routes)
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `GET` | `/api/episodes` | List episodes |
+| `GET` | `/api/shots/{episode}` | Grid view data |
+| `GET` | `/api/shot/{ep}/{id}` | Full shot detail |
+| `PATCH` | `.../prompt` | Edit prompt |
+| `PATCH` | `.../characters` | Edit characters |
+| `PATCH` | `.../metadata` | Edit metadata |
+| `PATCH` | `.../style` | Edit style |
+| `POST` | `.../rebuild` | Queue rebuild |
+| `POST` | `.../regenerate` | Queue regenerate (with model/style) |
+| `POST` | `.../recreate` | Queue recreate |
+| `POST` | `.../approve` | Approve shot |
+| `POST` | `.../archive` | Archive shot |
+| `GET` | `/api/characters` | List characters |
+| `WS` | `/ws/progress` | Progress WebSocket |
+| `GET` | `/shots-media/{ep}/{img}` | Images + auto-generated thumbnails |
 
 ## Prompt Architecture (7-Block Structure)
 
@@ -228,15 +330,12 @@ Validation ensures:
 
 ### Monster Suffix Rules
 
-For canine monsters (`hell-dog`, `hellcat`, `barghest`, `hellhound`, etc.), the adapter appends the suffix:
+For canine monsters (`hell-dog`, `hellcat`, `barghest`, `hellhound`, etc.), the adapter appends:
 ```
 quadrupedal, never humanoid, never anthropomorphic
 ```
-This prevents the model from generating human-animal hybrids.
 
 ### Character Description Filtering
-
-Character descriptions are filtered by visible body parts based on shot type:
 
 | Shot Type | Visible Parts |
 |-----------|---------------|
@@ -246,22 +345,18 @@ Character descriptions are filtered by visible body parts based on shot type:
 | `Full body shot` | Full description (no filter) |
 | `Wide shot` | Minimal silhouette (build, clothing, equipment only) |
 
-### Character / Monster Filtering
-
-- `filter_characters_for_shot()` — removes ghost characters not in screenplay
-- `filter_monsters_for_shot()` — removes monsters not mentioned in screenplay
-- `extract_enemies_from_characters()` — converts generic group terms (`"Мутанты"`, `"monsters"`) to specific enemy types (`hell-dog`, `hellcat`)
-- `NON_CHARACTER_NAMES` — blacklist of generic enemy group names that LLM sometimes misplaces in `main_characters`
-
 ## Shot Status Lifecycle
 
 ```
 [Initial] → Stage 1-2 → shots created (status defaults to complete)
     ↓
-Editor sets status:  rebuild / regenerate / recreate
+Stage 3 (prompt) → [shots with final_prompt, status=complete]
     ↓
---checkup scans all shots, auto-runs action per status:
+Stage 4 (render) → [shots with image, status=complete]
+    ↓
+Editor sets status via UI: rebuild / regenerate / recreate
+    ↓
+--checkup or UI queue → auto-runs action per status:
     rebuild      → rebuild_prompt()  → status becomes regenerate
     regenerate   → regenerate_image() → status becomes complete
     recreate     → recreate_shot()    → status becomes complete
-```

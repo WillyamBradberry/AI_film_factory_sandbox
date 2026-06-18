@@ -30,6 +30,7 @@ Usage:
 import os
 import re
 import json
+import uuid
 import glob
 from enum import Enum
 from typing import Optional
@@ -44,11 +45,15 @@ class ShotStatus(Enum):
 
 VALID_STATUSES = {s.value for s in ShotStatus}
 
+# v2 schema version constant
+SCHEMA_VERSION = "2.0"
+
 
 def save_shot_json(shots_dir: str, shot: dict) -> str:
     """Save a shot dict as .json in the shots directory.
 
     Creates the directory if it doesn't exist.
+    Always writes with schema_version = "2.0".
 
     Args:
         shots_dir: Path to the episode shots directory.
@@ -60,6 +65,10 @@ def save_shot_json(shots_dir: str, shot: dict) -> str:
     sid = shot.get("shot_id", "unknown")
     os.makedirs(shots_dir, exist_ok=True)
     json_path = os.path.join(shots_dir, f"shot_{sid}.json")
+    
+    # Ensure schema_version is set on write
+    shot["schema_version"] = SCHEMA_VERSION
+    
     try:
         with open(json_path, "w", encoding="utf-8") as f:
             json.dump(shot, f, ensure_ascii=False, indent=2)
@@ -70,6 +79,8 @@ def save_shot_json(shots_dir: str, shot: dict) -> str:
 
 def load_shot_json(shots_dir: str, shot_id: str) -> Optional[dict]:
     """Load a single shot .json file by shot_id.
+
+    Automatically upcasts v1 → v2 on read.
 
     Searches for shot_{id}.json first, then tries prefix matches.
 
@@ -88,7 +99,8 @@ def load_shot_json(shots_dir: str, shot_id: str) -> Optional[dict]:
     if os.path.exists(json_path):
         try:
             with open(json_path, "r", encoding="utf-8") as f:
-                return json.load(f)
+                data = json.load(f)
+            return _upcast_if_needed(data, json_path)
         except Exception:
             pass
 
@@ -98,7 +110,8 @@ def load_shot_json(shots_dir: str, shot_id: str) -> Optional[dict]:
             fpath = os.path.join(shots_dir, fname)
             try:
                 with open(fpath, "r", encoding="utf-8") as f:
-                    return json.load(f)
+                    data = json.load(f)
+                return _upcast_if_needed(data, fpath)
             except Exception:
                 continue
 
@@ -109,6 +122,7 @@ def load_all_shots(base_dir: str, episode_folder: str) -> list[dict]:
     """Load all shot .json files from an episode directory.
 
     Falls back to .md parsing if no .json files exist.
+    Each shot is upcast v1→v2 on read.
 
     Args:
         base_dir: Project root directory.
@@ -131,6 +145,7 @@ def load_all_shots(base_dir: str, episode_folder: str) -> list[dict]:
             with open(json_path, "r", encoding="utf-8") as f:
                 shot = json.load(f)
             if isinstance(shot, dict):
+                shot = _upcast_if_needed(shot, json_path)
                 shots_list.append(shot)
         except Exception as e:
             print(f"[-] [Serializer] Error loading {json_path}: {e}")
@@ -141,6 +156,7 @@ def load_all_shots(base_dir: str, episode_folder: str) -> list[dict]:
         for md_path in md_files:
             shot = _parse_shot_md(md_path)
             if shot:
+                shot = _upcast_if_needed(shot, md_path)
                 shots_list.append(shot)
 
     return shots_list
@@ -258,3 +274,115 @@ def migrate_md_to_json(shots_dir: str) -> int:
             print(f"  [Migrated] {basename} → {os.path.basename(json_path)}")
 
     return migrated
+
+
+# ---------------------------------------------------------------------------
+# v1 → v2 Upcast Logic
+# ---------------------------------------------------------------------------
+
+def _upcast_if_needed(data: dict, source_path: str = "") -> dict:
+    """Detect v1 (no schema_version) and upcast to v2 in memory.
+
+    This is an "upcast on read" strategy — the file on disk is NOT modified
+    until the first write via save_shot_json().
+
+    Args:
+        data: Shot dict loaded from disk.
+        source_path: Path to source file (for episode inference).
+
+    Returns:
+        Upcasted v2 shot dict.
+    """
+    if data.get("schema_version") == SCHEMA_VERSION:
+        return data  # Already v2
+
+    return _upcast_v1_to_v2(data, source_path)
+
+
+def _upcast_v1_to_v2(v1: dict, source_path: str = "") -> dict:
+    """Convert a v1 shot dict to v2 schema.
+
+    Args:
+        v1: v1 shot dict.
+        source_path: Path to source file (for episode inference).
+
+    Returns:
+        v2 shot dict.
+    """
+    v2 = dict(v1)
+    v2["schema_version"] = SCHEMA_VERSION
+    v2["uuid"] = v1.get("uuid", str(uuid.uuid4()))
+    v2["shot_number"] = v1.get("shot_number", int(v1.get("shot_id", "0")))
+    v2["scene_id"] = v1.get("scene_id", "scene_001")
+    v2["episode_id"] = v1.get("episode_id", _infer_episode_from_path(source_path))
+
+    # State + Status dual field
+    v2["state"] = v1.get("state", "generated" if v1.get("generated_image") else "ready")
+    v2["status"] = v1.get("status", "complete")
+
+    # Prompt migration (only set if not already present)
+    if "prompt" not in v2:
+        v2["prompt"] = {
+            "generated": v1.get("final_prompt", ""),
+            "edited": "",
+            "active": "generated"
+        }
+
+    # Style migration (only set if not already present)
+    if "style" not in v2:
+        v2["style"] = {
+            "profile_id": v1.get("style_profile", "comic_black_white"),
+            "override_tags": ""
+        }
+
+    # Render pipeline migration (only set if not already present)
+    if "render_pipeline" not in v2:
+        v2["render_pipeline"] = {
+            "current_model": v1.get("model", "flux2"),
+            "stage_a_blocking": {
+                "image_file": "",
+                "style_profile": "line_art_blocking",
+                "status": "pending"
+            },
+            "stage_b_final": {
+                "image_file": v1.get("generated_image", ""),
+                "style_profile": v1.get("style_profile", "comic_black_white"),
+                "status": "complete" if v1.get("generated_image") else "pending",
+                "controlnet_weight": 0.75,
+                "ip_adapter_enabled": False
+            }
+        }
+
+    # References migration
+    v2["references"] = {
+        "character_refs": v1.get("reference_images", []),
+        "location_refs": [],
+        "composition_refs": []
+    }
+
+    return v2
+
+
+def _infer_episode_from_path(path: str) -> str:
+    """Try to infer episode_id from the file path.
+
+    Looks for a pattern like 'epizod_1' or 'episode_1' in the path.
+
+    Args:
+        path: File path string.
+
+    Returns:
+        Inferred episode_id or 'unknown_episode'.
+    """
+    if not path:
+        return "unknown_episode"
+    
+    # Normalize separators
+    path = path.replace("\\", "/")
+    
+    # Look for common episode patterns
+    match = re.search(r'(epizod[_\s]?\d+|episode[_\s]?\d+)', path, re.IGNORECASE)
+    if match:
+        return match.group(1).lower().replace(" ", "_")
+    
+    return "unknown_episode"
