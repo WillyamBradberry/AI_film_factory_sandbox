@@ -287,7 +287,7 @@ async def _process_task(task: dict) -> None:
 
                 elif action == "regenerate":
                     model = params.get("model", config.get("web", {}).get("default_model", "flux2"))
-                    style = params.get("style", config.get("web", {}).get("default_style", "comic_black_white"))
+                    style = params.get("style", config.get("web", {}).get("default_style", ""))
                     await events.broadcast(shot_id, {
                         "type": "progress",
                         "shot_id": shot_id,
@@ -305,7 +305,7 @@ async def _process_task(task: dict) -> None:
 
                 elif action == "recreate":
                     model = params.get("model", config.get("web", {}).get("default_model", "flux2"))
-                    style = params.get("style", config.get("web", {}).get("default_style", "comic_black_white"))
+                    style = params.get("style", config.get("web", {}).get("default_style", ""))
                     if shot_manager:
                         shot.setdefault("render_pipeline", {})["current_model"] = model
                         shot.setdefault("style", {})["profile_id"] = style

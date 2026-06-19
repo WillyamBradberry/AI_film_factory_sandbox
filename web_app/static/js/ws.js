@@ -31,46 +31,8 @@ class ProgressSocket {
         /** Active generation state store (persists outside DOM). Map<shotId, {percent, message, stage}> */
         this.activeGenerations = new Map();
 
-        // Restore active generations from sessionStorage (survives page navigation in the same tab).
-        this._restoreFromSession();
-
         // Hook for Grid View to inject progress into newly rendered cards.
         this.onCardRendered = null;
-
-        // Save active generations to sessionStorage before page unload.
-        window.addEventListener('beforeunload', () => this._persistToSession());
-    }
-
-    /**
-     * Persist active generations to sessionStorage so they survive
-     * accidental navigation (e.g. pressing left arrow) & coming back.
-     */
-    _persistToSession() {
-        const data = {};
-        for (const [shotId, state] of this.activeGenerations) {
-            data[shotId] = state;
-        }
-        try {
-            sessionStorage.setItem('progressSocket_activeGenerations', JSON.stringify(data));
-        } catch (e) {
-            // sessionStorage may be full or unavailable — silently ignore.
-        }
-    }
-
-    /**
-     * Restore active generations from sessionStorage on page load.
-     */
-    _restoreFromSession() {
-        try {
-            const raw = sessionStorage.getItem('progressSocket_activeGenerations');
-            if (!raw) return;
-            const data = JSON.parse(raw);
-            for (const [shotId, state] of Object.entries(data)) {
-                this.activeGenerations.set(shotId, state);
-            }
-        } catch (e) {
-            // Corrupted or missing data — silently ignore.
-        }
     }
 
     /**
@@ -96,6 +58,11 @@ class ProgressSocket {
             console.log('[WS] Connected');
             this.isConnected = true;
             this.reconnectAttempts = 0;
+
+            // Clear any stale active generations from a previous connection.
+            // WebSocket events are NOT replayed on reconnect, so any in-flight
+            // progress data from before the disconnect is now invalid.
+            this.activeGenerations.clear();
 
             // Re-subscribe if we had a subscription
             if (this.subscribedEpisode) {
@@ -287,21 +254,29 @@ class ProgressSocket {
         // Update ALL grid cards matching this shotId (grid view may show them)
         const cards = document.querySelectorAll(`.shot-card[data-shot-id="${shotId}"]`);
         for (const card of cards) {
+            // Show "processing" without a specific percentage when we only have the initial 10% event.
+            // The server only sends one progress event at 10% before the long ComfyUI call.
+            const isProcessing = percent <= 10 && (!message || message.includes('Regenerating') || message.includes('Starting'));
+
             let progressBar = card.querySelector('.progress-bar');
-            if (!progressBar) {
-                progressBar = document.createElement('div');
-                progressBar.className = 'progress-bar absolute bottom-0 left-0 h-1 bg-blue-500 transition-all duration-300';
-                card.style.position = 'relative';
-                card.appendChild(progressBar);
+            if (!isProcessing) {
+                if (!progressBar) {
+                    progressBar = document.createElement('div');
+                    progressBar.className = 'progress-bar absolute bottom-0 left-0 h-1 bg-blue-500 transition-all duration-300';
+                    card.style.position = 'relative';
+                    card.appendChild(progressBar);
+                }
+                progressBar.style.width = `${percent}%`;
+            } else {
+                // Remove progress bar for "processing" state — just show spinner
+                if (progressBar) progressBar.remove();
             }
-            progressBar.style.width = `${percent}%`;
 
             // Update status badge to show generating state on the card itself
             const badge = card.querySelector('[data-status]');
             if (badge) {
-                const roundedPercent = Math.round(percent);
                 badge.className = 'absolute top-2 right-2 px-2 py-1 text-xs rounded bg-blue-600 text-white status-badge';
-                badge.textContent = `\uD83C\uDFA8 ${roundedPercent}%`;
+                badge.textContent = isProcessing ? `\uD83C\uDFA8 processing` : `\uD83C\uDFA8 ${Math.round(percent)}%`;
                 badge.dataset.status = 'generating';
             }
 
@@ -312,7 +287,12 @@ class ProgressSocket {
                 spinnerOverlay.className = 'progress-overlay absolute inset-0 bg-black/20 flex items-center justify-center pointer-events-none';
                 card.appendChild(spinnerOverlay);
             }
-            spinnerOverlay.innerHTML = `
+            spinnerOverlay.innerHTML = isProcessing ? `
+                <div class="flex items-center gap-2 bg-dark-900/80 px-3 py-2 rounded-lg">
+                    <div class="loading-spinner !w-5 !h-5"></div>
+                    <span class="text-white text-sm font-bold">${message || 'Processing...'}</span>
+                </div>
+            ` : `
                 <div class="flex items-center gap-2 bg-dark-900/80 px-3 py-2 rounded-lg">
                     <div class="loading-spinner !w-5 !h-5"></div>
                     <span class="text-white text-sm font-bold">${message || 'Generating...'} ${Math.round(percent)}%</span>
@@ -322,7 +302,8 @@ class ProgressSocket {
 
         // Update detail view if open
         const detailContainer = document.getElementById('detail-image-container');
-        if (detailContainer && detailView && detailView.currentShot?.shot_id === shotId) {
+        if (detailContainer && detailView && String(detailView.currentShot?.shot_id) === shotId) {
+            const isProcessing = percent <= 10 && (!message || message.includes('Regenerating') || message.includes('Starting'));
             let progressDiv = detailContainer.querySelector('.generation-progress');
             if (!progressDiv) {
                 progressDiv = document.createElement('div');
@@ -330,7 +311,16 @@ class ProgressSocket {
                 detailContainer.style.position = 'relative';
                 detailContainer.appendChild(progressDiv);
             }
-            progressDiv.innerHTML = `
+            progressDiv.innerHTML = isProcessing ? `
+                <div class="flex items-center gap-2 mb-1">
+                    <div class="loading-spinner !w-4 !h-4"></div>
+                    <span class="text-xs text-gray-300">${message || 'Processing...'}</span>
+                </div>
+                <div class="w-full bg-dark-600 rounded h-2">
+                    <div class="bg-blue-500 h-2 rounded" style="width: 100%"></div>
+                </div>
+                <div class="text-right text-xs text-gray-500 mt-1">working...</div>
+            ` : `
                 <div class="flex items-center gap-2 mb-1">
                     <div class="loading-spinner !w-4 !h-4"></div>
                     <span class="text-xs text-gray-300">${message || 'Processing...'}</span>
@@ -421,7 +411,7 @@ class ProgressSocket {
         }
 
         // Refresh detail view if open
-        if (detailView && detailView.currentShot?.shot_id === shotId) {
+        if (detailView && String(detailView.currentShot?.shot_id) === shotId) {
             setTimeout(() => {
                 if (detailView.currentEpisode && shotId) {
                     detailView.open(detailView.currentEpisode, shotId);
@@ -498,22 +488,29 @@ class ProgressSocket {
         const state = this.activeGenerations.get(shotId);
         const percent = Math.round(state.percent);
         const message = state.message || 'Generating...';
+        const isQueued = state.stage === 'queued' || state.percent === 0;
 
-        // Progress bar at bottom of card
-        let progressBar = card.querySelector('.progress-bar');
-        if (!progressBar) {
-            progressBar = document.createElement('div');
-            progressBar.className = 'progress-bar absolute bottom-0 left-0 h-1 bg-blue-500 transition-all duration-300';
-            card.style.position = 'relative';
-            card.appendChild(progressBar);
+        // Progress bar at bottom of card (only if we have real progress)
+        if (!isQueued) {
+            let progressBar = card.querySelector('.progress-bar');
+            if (!progressBar) {
+                progressBar = document.createElement('div');
+                progressBar.className = 'progress-bar absolute bottom-0 left-0 h-1 bg-blue-500 transition-all duration-300';
+                card.style.position = 'relative';
+                card.appendChild(progressBar);
+            }
+            progressBar.style.width = `${state.percent}%`;
+        } else {
+            // Remove any stale progress bar
+            const oldBar = card.querySelector('.progress-bar');
+            if (oldBar) oldBar.remove();
         }
-        progressBar.style.width = `${state.percent}%`;
 
         // Status badge — showing generating state
         const badge = card.querySelector('[data-status]');
         if (badge) {
             badge.className = 'absolute top-2 right-2 px-2 py-1 text-xs rounded bg-blue-600 text-white status-badge';
-            badge.textContent = `\uD83C\uDFA8 ${percent}%`;
+            badge.textContent = isQueued ? `\uD83C\uDFA8 queued` : `\uD83C\uDFA8 ${percent}%`;
             badge.dataset.status = 'generating';
         }
 
@@ -524,7 +521,12 @@ class ProgressSocket {
             spinnerOverlay.className = 'progress-overlay absolute inset-0 bg-black/20 flex items-center justify-center pointer-events-none';
             card.appendChild(spinnerOverlay);
         }
-        spinnerOverlay.innerHTML = `
+        spinnerOverlay.innerHTML = isQueued ? `
+            <div class="flex items-center gap-2 bg-dark-900/80 px-3 py-2 rounded-lg">
+                <div class="loading-spinner !w-5 !h-5"></div>
+                <span class="text-white text-sm font-bold">${message}</span>
+            </div>
+        ` : `
             <div class="flex items-center gap-2 bg-dark-900/80 px-3 py-2 rounded-lg">
                 <div class="loading-spinner !w-5 !h-5"></div>
                 <span class="text-white text-sm font-bold">${message} ${percent}%</span>

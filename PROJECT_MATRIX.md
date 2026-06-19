@@ -132,7 +132,7 @@ Example `shot_001.json` (v2.0):
   },
 
   "style": {
-    "profile_id": "comic_black_white",
+    "profile_id": "",
     "override_tags": ""
   },
 
@@ -145,7 +145,7 @@ Example `shot_001.json` (v2.0):
     },
     "stage_b_final": {
       "image_file": "shot_001_final.png",
-      "style_profile": "comic_black_white",
+      "style_profile": "",
       "status": "complete",
       "controlnet_weight": 0.75,
       "ip_adapter_enabled": false

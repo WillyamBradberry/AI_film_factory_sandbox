@@ -155,7 +155,9 @@ class GridView {
         const progressState = (typeof progressSocket !== 'undefined' && progressSocket)
             ? progressSocket.getGenerationState(String(shot.shot_id))
             : null;
-        const isGenerating = !!progressState || ['rebuild', 'regenerate', 'recreate'].includes(status);
+        // Only show generating overlay if we have active WebSocket progress data.
+        // Do NOT rely on shot.status alone — that data may be stale after page reload.
+        const isGenerating = !!progressState;
         const generatingOverlay = isGenerating ? `
             <div class="progress-overlay absolute inset-0 bg-black/20 flex items-center justify-center pointer-events-none">
                 <div class="flex items-center gap-2 bg-dark-900/80 px-3 py-2 rounded-lg">

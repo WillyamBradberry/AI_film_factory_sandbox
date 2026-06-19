@@ -1,6 +1,6 @@
 ## Word Limits
 - Scene action: max 60 words
-- Single character: max 40 words  
+- Single character: max 80 words, do not change facial features: haircut, beard etc  
 - Monster group (2+): max 35 words total
 - Full prompt target: 160-180 words, hard limit: 280
 
@@ -20,3 +20,6 @@ When solo monster: "{name}: [description]"
 [Location]: ...
 [Style]: ...
 [Lighting & Color]: ...
+
+## Style rules
+Palette Lock: Never expand a limited-palette style into full color. Use only the style's defined colors.

@@ -289,7 +289,7 @@ class ShotManager:
         if model is None:
             model = shot.get("render_pipeline", {}).get("current_model", "flux2")
         if style is None:
-            style = shot.get("style", {}).get("profile_id", "comic_black_white")
+            style = shot.get("style", {}).get("profile_id", "silhouette")
 
         # Generate a unique filename for this regeneration.
         # We keep the base name + model/style tag for readability, but append a UUID suffix

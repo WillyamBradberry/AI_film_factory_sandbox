@@ -106,7 +106,8 @@ async def list_shots(episode: str, request: Request):
     project_root = request.app.state.project_root
     shots = load_all_shots(project_root, episode)
     # Sort by shot_number numerically to avoid alphabetical ordering (1, 10, 2, ...).
-    shots.sort(key=lambda s: s.get("shot_number", 0) or 0)
+    # Falls back to shot_id as integer if shot_number is missing.
+    shots.sort(key=lambda s: (s.get("shot_number") is None, s.get("shot_number", 0) or 0, int(s.get("shot_id", 0))))
     grid_data = []
     for shot in shots:
         entry = {
@@ -119,7 +120,7 @@ async def list_shots(episode: str, request: Request):
             "characters": shot.get("main_characters", []),
             "enemies": shot.get("enemies", []),
             "location": shot.get("location", ""),
-            "style": shot.get("style", {}).get("profile_id", "comic_black_white"),
+            "style": shot.get("style", {}).get("profile_id", ""),
             "model": shot.get("render_pipeline", {}).get("current_model", "flux2"),
         }
 
@@ -229,7 +230,7 @@ async def update_style(episode: str, shot_id: str, update: StyleUpdate, request:
     shot = _load_shot(request, episode, shot_id)
 
     if "style" not in shot:
-        shot["style"] = {"profile_id": "comic_black_white", "override_tags": ""}
+        shot["style"] = {"profile_id": "", "override_tags": ""}
 
     if update.profile_id is not None:
         shot["style"]["profile_id"] = update.profile_id
@@ -293,7 +294,7 @@ async def regenerate_shot(episode: str, shot_id: str, request: Request, params: 
     Regenerate regenerates the image only (keeps existing prompt).
     Sets shot.status = 'regenerate' before queueing.
 
-    Body (optional): { "model": "flux2", "style": "comic_black_white", "force": false }
+    Body (optional): { "model": "flux2", "style": "", "force": false }
     """
     shot = _load_shot(request, episode, shot_id)
 
@@ -309,7 +310,7 @@ async def regenerate_shot(episode: str, shot_id: str, request: Request, params: 
     from web_app.core.queue import enqueue
     result = enqueue(episode, shot_id, "regenerate", {
         "model": params.model or shot.get("render_pipeline", {}).get("current_model", "flux2"),
-        "style": params.style or shot.get("style", {}).get("profile_id", "comic_black_white"),
+        "style": params.style or shot.get("style", {}).get("profile_id", ""),
     })
 
     return JSONResponse(status_code=200, content={
@@ -326,7 +327,7 @@ async def recreate_shot(episode: str, shot_id: str, request: Request, params: Ac
     Recreate does a full rebuild (prompt + image).
     Sets shot.status = 'recreate' before queueing.
 
-    Body (optional): { "model": "flux2", "style": "comic_black_white", "force": false }
+    Body (optional): { "model": "flux2", "style": "", "force": false }
     """
     shot = _load_shot(request, episode, shot_id)
 
@@ -342,7 +343,7 @@ async def recreate_shot(episode: str, shot_id: str, request: Request, params: Ac
     from web_app.core.queue import enqueue
     result = enqueue(episode, shot_id, "recreate", {
         "model": params.model or shot.get("render_pipeline", {}).get("current_model", "flux2"),
-        "style": params.style or shot.get("style", {}).get("profile_id", "comic_black_white"),
+        "style": params.style or shot.get("style", {}).get("profile_id", ""),
     })
 
     return JSONResponse(status_code=200, content={
@@ -367,7 +368,7 @@ async def batch_regenerate(request: Request, params: BatchRegenerateParams):
     Queues individual regenerate tasks for each shot in the list.
     Returns summary of queued tasks.
 
-    Body: { "shot_ids": ["1", "2", "3"], "model": "flux2", "style": "comic_black_white", "force": false }
+    Body: { "shot_ids": ["1", "2", "3"], "model": "flux2", "style": "", "force": false }
     """
     episode = request.query_params.get("episode") or ""
     if not episode:
@@ -406,7 +407,7 @@ async def batch_regenerate(request: Request, params: BatchRegenerateParams):
         from web_app.core.queue import enqueue
         result = enqueue(episode, shot_id, "regenerate", {
             "model": params.model or shot.get("render_pipeline", {}).get("current_model", "flux2"),
-            "style": params.style or shot.get("style", {}).get("profile_id", "comic_black_white"),
+            "style": params.style or shot.get("style", {}).get("profile_id", ""),
         })
 
         queued_count += 1

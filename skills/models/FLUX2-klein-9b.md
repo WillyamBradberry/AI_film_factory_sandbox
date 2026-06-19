@@ -9,7 +9,7 @@ Target: 160–180 words. Hard limit: 280 words. Above 300 — quality degrades.
 Word Limits Per Section
 Section	Target	Hard max
 Scene action (prose)	40–55 words	70
-Single hero character	25–35 words	45
+Single hero character	30–40 words	60
 Single monster	20–30 words	40
 Monster group (2+ types)	25–35 words total	50
 Camera line	4–6 words	10
@@ -29,7 +29,10 @@ Prose section first (no block headers), then structured fields with headers.
 [Lighting & Color]: {lighting}
 ```
 ---
-Prose Section Rules
+## Style rules
+Palette Lock: Never expand a limited-palette style into full color. Use only the style's defined colors.
+
+## Prose Section Rules
 Scene Action
 One or two sentences. What happens, where, from whose POV.
 Do NOT duplicate camera angle here (it goes in [Camera]).

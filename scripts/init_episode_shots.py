@@ -104,14 +104,14 @@ def parse_analysis_md(analysis_path: str) -> list[dict]:
                 },
                 "stage_b_final": {
                     "image_file": "",
-                    "style_profile": "comic_black_white",
+                    "style_profile": "",
                     "status": "pending",
                     "controlnet_weight": 0.75,
                     "ip_adapter_enabled": False
                 }
             }
         if "style" not in shot:
-            shot["style"] = {"profile_id": "comic_black_white", "override_tags": ""}
+            shot["style"] = {"profile_id": "", "override_tags": ""}
         if "prompt" not in shot:
             shot["prompt"] = {"generated": "", "edited": "", "active": "generated"}
 

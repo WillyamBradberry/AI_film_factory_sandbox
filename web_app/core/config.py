@@ -77,7 +77,7 @@ class WebConfig:
 
     @property
     def default_style(self) -> str:
-        return self._raw.get("default_style", "comic_black_white")
+        return self._raw.get("default_style", "")
 
     @property
     def available_models(self) -> list[str]:

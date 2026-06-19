@@ -58,7 +58,7 @@ File: `storyboard/shots/{episode}/shot_{shot_id}.json`
   },
 
   "style": {
-    "profile_id": "comic_black_white",
+    "profile_id": "",
     "override_tags": ""
   },
 
@@ -71,7 +71,7 @@ File: `storyboard/shots/{episode}/shot_{shot_id}.json`
     },
     "stage_b_final": {
       "image_file": "shot_001_final.png",
-      "style_profile": "comic_black_white",
+      "style_profile": "",
       "status": "complete",
       "controlnet_weight": 0.75,
       "ip_adapter_enabled": false
@@ -149,7 +149,7 @@ def _upcast_v1_to_v2(v1: dict) -> dict:
 
     # Style migration
     v2["style"] = {
-        "profile_id": v1.get("style_profile", "comic_black_white"),
+        "profile_id": v1.get("style_profile", ""),
         "override_tags": ""
     }
 
@@ -163,7 +163,7 @@ def _upcast_v1_to_v2(v1: dict) -> dict:
         },
         "stage_b_final": {
             "image_file": v1.get("generated_image", ""),
-            "style_profile": v1.get("style_profile", "comic_black_white"),
+            "style_profile": v1.get("style_profile", ""),
             "status": "complete" if v1.get("generated_image") else "pending",
             "controlnet_weight": 0.75,
             "ip_adapter_enabled": false
@@ -292,7 +292,7 @@ GET /api/shots/{episode}
     "thumbnail_url": "/static/shots/epizod_1/shot_001_thumb.jpg",
     "characters": ["komandante"],
     "location": "Ruined Garage",
-    "style": "comic_black_white"
+    "style": ""
   }
 ]
 ```
@@ -328,11 +328,11 @@ POST /api/shot/{episode}/{shot_id}/rebuild
 → { "task_id": "task_abc", "status": "queued" }
 
 POST /api/shot/{episode}/{shot_id}/regenerate
-Body: { "model": "flux2", "style": "comic_black_white", "force": false }
+Body: { "model": "flux2", "style": "", "force": false }
 → { "task_id": "task_xyz", "status": "queued" }
 
 POST /api/shot/{episode}/{shot_id}/recreate
-Body: { "model": "flux2", "style": "comic_black_white" }
+Body: { "model": "flux2", "style": "" }
 → { "task_id": "task_def", "status": "queued" }
 ```
 
@@ -664,7 +664,7 @@ def recreate_shot(shot: dict, model: str = None, style: str = None) -> bool:
 **Style:**
 ```html
 <select id="style-select" class="w-full bg-gray-800 text-white rounded px-2 py-1 text-sm">
-  <option value="comic_black_white">Comic Black & White</option>
+  <option value="">Comic Black & White</option>
   <option value="storyboard_bw">Storyboard BW</option>
   <option value="cinematic_noir">Cinematic Noir</option>
   <option value="line_art">Line Art</option>
@@ -910,7 +910,7 @@ class ProgressSocket {
     "default_resolution": "1280x720",
     "theme": "dark",
     "default_model": "flux2",
-    "default_style": "comic_black_white",
+    "default_style": "",
     "available_models": ["flux2", "sdxl"],
     "thumbnail_size": [320, 180],
     "max_concurrent_tasks": 1,

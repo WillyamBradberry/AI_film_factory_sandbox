@@ -231,6 +231,12 @@ def run_pipeline_with_stages(
     # --- Stage 2: Detail ---
     if min_stage <= 2 <= max_stage:
         if not shots_list:
+            # If Stage 1 was skipped, try loading from saved .json files
+            print("[~] Загрузка кадров из сохранённых .json файлов...")
+            shots_list = load_all_shots(BASE_DIR, episode_folder)
+            if shots_list:
+                print(f"[+] Загружено {len(shots_list)} кадров из {episode_folder}")
+        if not shots_list:
             print("[-] Нет кадров для Stage 2 (Detail). Прекращаю.")
             return
         stage2 = run_stage_detail(shots_list, title, episode_folder, draft_filename, BASE_DIR)

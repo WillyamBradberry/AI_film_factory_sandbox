@@ -331,7 +331,7 @@ def _upcast_v1_to_v2(v1: dict, source_path: str = "") -> dict:
     # Style migration (only set if not already present)
     if "style" not in v2:
         v2["style"] = {
-            "profile_id": v1.get("style_profile", "comic_black_white"),
+            "profile_id": v1.get("style_profile", ""),
             "override_tags": ""
         }
 
@@ -346,7 +346,7 @@ def _upcast_v1_to_v2(v1: dict, source_path: str = "") -> dict:
             },
             "stage_b_final": {
                 "image_file": v1.get("generated_image", ""),
-                "style_profile": v1.get("style_profile", "comic_black_white"),
+                "style_profile": v1.get("style_profile", ""),
                 "status": "complete" if v1.get("generated_image") else "pending",
                 "controlnet_weight": 0.75,
                 "ip_adapter_enabled": False

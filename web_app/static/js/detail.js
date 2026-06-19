@@ -190,12 +190,12 @@ class DetailView {
                                 <div class="generation-progress absolute bottom-4 left-4 right-4 bg-dark-800/90 rounded p-3">
                                     <div class="flex items-center gap-2 mb-1">
                                         <div class="loading-spinner !w-4 !h-4"></div>
-                                        <span class="text-xs text-gray-300">${progressState ? progressState.message || 'Processing...' : 'Starting...'}</span>
+                                        <span class="text-xs text-gray-300">Queued... awaiting progress</span>
                                     </div>
                                     <div class="w-full bg-dark-600 rounded h-2">
-                                        <div class="bg-blue-500 h-2 rounded transition-all duration-300" style="width: ${progressState ? progressState.percent : 5}%"></div>
+                                        <div class="bg-blue-500 h-2 rounded" style="width: 2%"></div>
                                     </div>
-                                    <div class="text-right text-xs text-gray-500 mt-1">${progressState ? Math.round(progressState.percent) : 5}%</div>
+                                    <div class="text-right text-xs text-gray-500 mt-1">...</div>
                                 </div>
                             ` : ''}
                         </div>
@@ -354,7 +354,7 @@ class DetailView {
      * Render style editor section.
      */
     async renderStyleEditor(shot) {
-        const style = shot.style || { profile_id: 'comic_black_white', override_tags: '' };
+        const style = shot.style || { profile_id: '', override_tags: '' };
         const models = ['flux2', 'sdxl'];
 
         // Load styles dynamically from stylesheet.md API
@@ -700,7 +700,7 @@ class DetailView {
         document.getElementById('btn-regenerate')?.addEventListener('click', async () => {
             try {
                 const model = document.querySelector('#style-model')?.value || 'flux2';
-                const style = document.querySelector('#style-profile')?.value || 'comic_black_white';
+                const style = document.querySelector('#style-profile')?.value || '';
                 const result = await api.regenerateShot(episode, shotId, model, style);
                 this.showFeedback('action-feedback', 'Regenerate queued! 🎨', 'success');
                 this.currentShot.status = 'regenerate';
@@ -714,7 +714,7 @@ class DetailView {
         document.getElementById('btn-recreate')?.addEventListener('click', async () => {
             try {
                 const model = document.querySelector('#style-model')?.value || 'flux2';
-                const style = document.querySelector('#style-profile')?.value || 'comic_black_white';
+                const style = document.querySelector('#style-profile')?.value || '';
                 const result = await api.recreateShot(episode, shotId, model, style);
                 this.showFeedback('action-feedback', 'Recreate queued! 🔄', 'success');
                 this.currentShot.status = 'recreate';
