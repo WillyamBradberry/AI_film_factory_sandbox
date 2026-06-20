@@ -205,6 +205,7 @@ class DetailView {
                     <div class="w-2/5 flex flex-col bg-dark-800 overflow-y-auto">
                         <div class="p-4 space-y-4">
                             ${this.renderPromptEditor(shot)}
+                            ${this.renderHeaderActionPanel(shot)}
                             ${this.renderCharacterEditor(shot)}
                             ${this.renderMetadataEditor(shot)}
                             ${styleEditorHtml}
@@ -445,24 +446,11 @@ class DetailView {
      */
     renderActionButtons(shot) {
         const state = shot.state || 'ready';
-        const status = shot.status || 'complete';
 
         return `
             <div class="action-buttons">
                 <h3 class="text-sm font-bold text-white mb-2">⚡ Actions</h3>
                 <div class="flex flex-wrap gap-2">
-                    <button id="btn-rebuild" class="px-4 py-2 bg-yellow-700 text-yellow-200 rounded text-sm hover:bg-yellow-600 ${status !== 'complete' ? 'opacity-50 cursor-not-allowed' : ''}"
-                            ${status !== 'complete' ? 'disabled' : ''}>
-                        🔧 Rebuild
-                    </button>
-                    <button id="btn-regenerate" class="px-4 py-2 bg-blue-700 text-blue-200 rounded text-sm hover:bg-blue-600 ${status !== 'complete' ? 'opacity-50 cursor-not-allowed' : ''}"
-                            ${status !== 'complete' ? 'disabled' : ''}>
-                        🎨 Regenerate
-                    </button>
-                    <button id="btn-recreate" class="px-4 py-2 bg-red-700 text-red-200 rounded text-sm hover:bg-red-600 ${status !== 'complete' ? 'opacity-50 cursor-not-allowed' : ''}"
-                            ${status !== 'complete' ? 'disabled' : ''}>
-                        🔄 Recreate
-                    </button>
                     <button id="btn-approve" class="px-4 py-2 bg-green-700 text-green-200 rounded text-sm hover:bg-green-600 ${state === 'approved' ? 'opacity-50' : ''}"
                             ${state === 'approved' ? 'disabled' : ''}>
                         ✅ Approve
@@ -478,6 +466,60 @@ class DetailView {
     }
 
     /**
+     * Render the top action panel with Auto-Save integration.
+     * Moves AI Rebuild and AI Generate buttons to the top of the editor panel.
+     */
+    renderHeaderActionPanel(shot) {
+        const status = shot.status || 'complete';
+        const isDisabled = status !== 'complete';
+        const disabledClass = isDisabled ? 'opacity-50 cursor-not-allowed' : '';
+        const disabledAttr = isDisabled ? 'disabled' : '';
+
+        return `
+            <div id="header-action-panel" class="flex gap-3 mb-4 p-3 bg-dark-800 rounded-lg justify-start border-b border-dark-600">
+                <button id="btn-ai-rebuild" 
+                        class="px-4 py-2 font-semibold text-sm rounded shadow transition duration-150 ${disabledClass}"
+                        style="background-color: #4f46e5; color: #e0e7ff;"
+                        ${disabledAttr}>
+                    🔧 Rebuild
+                </button>
+                <button id="btn-ai-generate" 
+                        class="px-4 py-2 font-semibold text-sm rounded shadow transition duration-150 ${disabledClass}"
+                        style="background-color: #059669; color: #d1fae5;"
+                        ${disabledAttr}>
+                    🎨 Regenerate
+                </button>
+            </div>
+        `;
+    }
+
+    /**
+     * Auto-save: extract current prompt value and save silently before AI actions.
+     * This ensures the LLM receives the user's latest manual modifications.
+     */
+    async autoSavePrompt(shot) {
+        const textarea = document.getElementById('prompt-textarea');
+        if (!textarea) return;
+
+        const currentValue = textarea.value;
+        if (currentValue === (shot.prompt?.edited || shot.prompt?.generated)) {
+            // No changes to save
+            return;
+        }
+
+        try {
+            await api.updatePrompt(this.currentEpisode, shot.shot_id, {
+                edited: currentValue,
+                active: 'edited'
+            });
+            console.log('[Auto-Save] Prompt saved before AI action');
+        } catch (err) {
+            console.error('[Auto-Save] Failed to save prompt:', err);
+            throw err; // Propagate error to caller
+        }
+    }
+
+    /**
      * Bind DOM events for the detail view.
      */
     async bindEvents(shot) {
@@ -486,6 +528,62 @@ class DetailView {
 
         // Back button
         document.getElementById('btn-back')?.addEventListener('click', () => this.close());
+
+        // --- AI Rebuild (header panel) ---
+        document.getElementById('btn-ai-rebuild')?.addEventListener('click', async () => {
+            const btn = document.getElementById('btn-ai-rebuild');
+            if (btn.disabled) return;
+
+            try {
+                btn.disabled = true;
+                btn.textContent = '⏳ Saving...';
+
+                // Auto-save current edits first
+                await this.autoSavePrompt(shot);
+
+                btn.textContent = '🔧 Rebuild';
+                const result = await api.rebuildShot(episode, shotId);
+                this.showFeedback('action-feedback', 'Rebuild queued! 🔧', 'success');
+                this.currentShot.status = 'rebuild';
+                await this.render();
+            } catch (err) {
+                btn.textContent = '🔧 Rebuild';
+                if (err.message.includes('prompt')) {
+                    this.showFeedback('action-feedback', `Auto-save failed: ${err.message}`, 'error');
+                } else {
+                    this.showFeedback('action-feedback', `Error: ${err.message}`, 'error');
+                }
+            }
+        });
+
+        // --- AI Generate (header panel) ---
+        document.getElementById('btn-ai-generate')?.addEventListener('click', async () => {
+            const btn = document.getElementById('btn-ai-generate');
+            if (btn.disabled) return;
+
+            try {
+                btn.disabled = true;
+                btn.textContent = '⏳ Saving...';
+
+                // Auto-save current edits first
+                await this.autoSavePrompt(shot);
+
+                btn.textContent = '🎨 Regenerate';
+                const model = document.querySelector('#style-model')?.value || 'flux2';
+                const style = document.querySelector('#style-profile')?.value || '';
+                const result = await api.regenerateShot(episode, shotId, model, style);
+                this.showFeedback('action-feedback', 'Regenerate queued! 🎨', 'success');
+                this.currentShot.status = 'regenerate';
+                await this.render();
+            } catch (err) {
+                btn.textContent = '🎨 Regenerate';
+                if (err.message.includes('prompt')) {
+                    this.showFeedback('action-feedback', `Auto-save failed: ${err.message}`, 'error');
+                } else {
+                    this.showFeedback('action-feedback', `Error: ${err.message}`, 'error');
+                }
+            }
+        });
 
         // --- Prompt: Undo ---
         document.getElementById('btn-undo-prompt')?.addEventListener('click', () => {
@@ -678,46 +776,6 @@ class DetailView {
                 const result = await api.archiveShot(episode, shotId);
                 this.currentShot.state = 'archived';
                 this.showFeedback('action-feedback', 'Shot archived 📦', 'info');
-                await this.render();
-            } catch (err) {
-                this.showFeedback('action-feedback', `Error: ${err.message}`, 'error');
-            }
-        });
-
-        // --- Rebuild ---
-        document.getElementById('btn-rebuild')?.addEventListener('click', async () => {
-            try {
-                const result = await api.rebuildShot(episode, shotId);
-                this.showFeedback('action-feedback', 'Rebuild queued! 🔧', 'success');
-                this.currentShot.status = 'rebuild';
-                await this.render();
-            } catch (err) {
-                this.showFeedback('action-feedback', `Error: ${err.message}`, 'error');
-            }
-        });
-
-        // --- Regenerate ---
-        document.getElementById('btn-regenerate')?.addEventListener('click', async () => {
-            try {
-                const model = document.querySelector('#style-model')?.value || 'flux2';
-                const style = document.querySelector('#style-profile')?.value || '';
-                const result = await api.regenerateShot(episode, shotId, model, style);
-                this.showFeedback('action-feedback', 'Regenerate queued! 🎨', 'success');
-                this.currentShot.status = 'regenerate';
-                await this.render();
-            } catch (err) {
-                this.showFeedback('action-feedback', `Error: ${err.message}`, 'error');
-            }
-        });
-
-        // --- Recreate ---
-        document.getElementById('btn-recreate')?.addEventListener('click', async () => {
-            try {
-                const model = document.querySelector('#style-model')?.value || 'flux2';
-                const style = document.querySelector('#style-profile')?.value || '';
-                const result = await api.recreateShot(episode, shotId, model, style);
-                this.showFeedback('action-feedback', 'Recreate queued! 🔄', 'success');
-                this.currentShot.status = 'recreate';
                 await this.render();
             } catch (err) {
                 this.showFeedback('action-feedback', `Error: ${err.message}`, 'error');

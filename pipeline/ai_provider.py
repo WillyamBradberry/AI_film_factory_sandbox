@@ -280,7 +280,7 @@ class LLMProvider:
                 print("[~] Модель использует глубокое рассуждение (Reasoning). Ожидание может занять пару минут...")
 
             try:
-                response = requests.post(url, headers=headers, json=payload, timeout=None)
+                response = requests.post(url, headers=headers, json=payload, timeout=300)
                 res_json = response.json()
 
                 if "choices" not in res_json:
@@ -429,18 +429,10 @@ class LLMProvider:
         if provider == "lm_studio" or use_fallback:
             print("[+] Используется LM Studio (текст)...")
             if not self._is_lm_studio_available(timeout=2):
-                if self.config.get("auto_start_lm_studio", True):
-                    print("[LM Studio] Сервер недоступен. Пытаюсь автозапустить...")
-                    if not self._ensure_lm_studio_available(timeout=60):
-                        print("[-] Не удалось запустить LM Studio автоматически.")
-                        if not use_fallback:
-                            return None
-                    else:
-                        print("[LM Studio] Сервер запущен.")
-                else:
-                    print("[-] LM Studio не запущен и автостарта отключён.")
-                    if not use_fallback:
-                        return None
+                # Пропускаем автозапуск — PromptRefactorer уже сделал это выше
+                print("[-] LM Studio не доступен. Убедитесь, что сервер запущен.")
+                if not use_fallback:
+                    return None
             result = self._call_lm_studio_text(system_instruction, prompt, force_no_reasoning=force_no_reasoning)
             if result:
                 return result

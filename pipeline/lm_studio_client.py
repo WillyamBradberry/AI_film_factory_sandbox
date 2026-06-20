@@ -83,6 +83,84 @@ class LMStudioClient:
         # Fallback — первая модель
         return available[0]
 
+    # ── List loaded models (lms ps) ───────────────────────────────
+
+    def get_loaded_models_cli(self, timeout: int = 10) -> list[str]:
+        """Возвращает список моделей, загруженных в VRAM, через lms ps."""
+        try:
+            result = subprocess.run(
+                ["lms", "ps"],
+                capture_output=True, text=True, timeout=timeout,
+                encoding='utf-8', errors='replace'
+            )
+            if result.returncode != 0:
+                print(f"[-] [LM Studio] lms ps failed: code={result.returncode}")
+                return []
+
+            lines = result.stdout.strip().splitlines()
+            print(f"[~] [LM Studio] lms ps output:\n{result.stdout.strip()}")
+            loaded = []
+            for line in lines:
+                if line.startswith("NAME") or line.startswith("---"):
+                    continue
+                parts = line.split()
+                if parts:
+                    loaded.append(parts[0])
+            print(f"[~] [LM Studio] Parsed loaded models: {loaded}")
+            return loaded
+        except FileNotFoundError:
+            print("[-] [LM Studio] lms не найден в PATH.")
+            return []
+        except subprocess.TimeoutExpired:
+            print(f"[-] [LM Studio] Таймаут при lms ps ({timeout} сек).")
+            return []
+        except Exception as e:
+            print(f"[-] [LM Studio] Ошибка lms ps: {e}")
+            return []
+
+    # ── Load model ───────────────────────────────────────────────
+
+    def load_model(self, model_name: str, timeout: int = 120) -> bool:
+        """Загружает модель через CLI: lms load <model_name>."""
+        if not model_name:
+            return False
+        try:
+            print(f"[~] [LM Studio] Загружаю модель '{model_name}' через lms load...")
+            result = subprocess.run(
+                ["lms", "load", model_name],
+                capture_output=True, text=True, timeout=timeout,
+                encoding='utf-8', errors='replace'
+            )
+            if result.returncode == 0:
+                print(f"[+] [LM Studio] Модель '{model_name}' загружена.")
+                return True
+            else:
+                print(f"[-] [LM Studio] Ошибка загрузки '{model_name}': code={result.returncode}, stderr={result.stderr.strip()}")
+                return False
+        except FileNotFoundError:
+            print("[-] [LM Studio] lms не найден в PATH.")
+            return False
+        except subprocess.TimeoutExpired:
+            print(f"[-] [LM Studio] Таймаут при загрузке '{model_name}' ({timeout} сек).")
+            return False
+        except Exception as e:
+            print(f"[-] [LM Studio] Исключение при загрузке '{model_name}': {e}")
+            return False
+
+    def ensure_model_loaded(self, model_name: str, timeout: int = 120) -> bool:
+        """Проверяет через lms ps, загружена ли модель. Если нет — загружает."""
+        if not model_name:
+            return False
+
+        loaded = self.get_loaded_models_cli(timeout=5)
+        for model in loaded:
+            if model_name.lower() in model.lower() or model.lower() in model_name.lower():
+                print(f"[~] [LM Studio] Модель '{model_name}' уже загружена (lms ps).")
+                return True
+
+        print(f"[~] [LM Studio] Модель '{model_name}' не загружена. Загружаю через lms load...")
+        return self.load_model(model_name, timeout=timeout)
+
     # ── Unload ───────────────────────────────────────────────────
 
     def get_loaded_instances(self, timeout: int = 5) -> list[dict]:
@@ -270,13 +348,7 @@ class LMStudioClient:
             if self.is_available(timeout=3):
                 elapsed = int(time.time() - start)
                 print(f"[LM Studio] Сервер доступен после автозапуска ({elapsed} сек).")
-                # Попробуем выгрузить модели сразу после старта сервера, чтобы освободить VRAM
-                try:
-                    unload_res = self.unload_all_models()
-                    if unload_res and unload_res.get("unloaded"):
-                        print(f"[LM Studio] Модели выгружены после автозапуска: {unload_res.get('unloaded')}")
-                except Exception:
-                    pass
+                # НЕ выгружаем модели здесь — ensure_model_loaded() загрузит нужную модель
                 return True
             time.sleep(5)
 

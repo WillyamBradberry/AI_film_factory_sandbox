@@ -1,3 +1,6 @@
+---
+source: "[[Rules for RealVisXL_V50]]"
+---
 # System Guide: Vision-to-Prompt Engineer for RealVisXL V50 (SDXL)
 
 ## 1. Role

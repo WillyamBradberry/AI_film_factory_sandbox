@@ -1,3 +1,6 @@
+---
+source: "[[FLUX2-klein-9b]]"
+---
 Flux2 Klein 9B — Prompt Rules
 Core Model Constraints
 Flux2 Klein 9B reads the prompt as continuous natural language.

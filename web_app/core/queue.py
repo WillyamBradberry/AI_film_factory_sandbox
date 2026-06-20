@@ -117,7 +117,12 @@ async def _worker_loop() -> None:
 
     VRAM management strategy:
       - Before each task: preflight (free ComfyUI VRAM for LM Studio analysis)
-      - After each task: postflight (unload all models to free GPU)
+      - After each task: postflight (unload models based on which engine was used)
+    
+    Engine-specific cleanup rules:
+      - rebuild: uses LMstudio → only unload ComfyUI models (preserve LMstudio)
+      - regenerate: uses ComfyUI → only unload LMstudio models (preserve ComfyUI)
+      - recreate: uses both → unload all models
     """
     global is_running
 
@@ -132,7 +137,8 @@ async def _worker_loop() -> None:
                 await _process_task(task)
             finally:
                 try:
-                    await _vram_postflight()
+                    # Pass action type to postflight for conditional cleanup
+                    await _vram_postflight(task["action"])
                 except Exception as e:
                     print(f"[-] VRAM postflight error (non-fatal): {e}")
 
@@ -152,6 +158,10 @@ async def _prepare_vram_for_task(action: str) -> None:
         await _ensure_comfy_ready()
     elif action == 'recreate':
         await _ensure_comfy_memory_free()
+    elif action == 'rebuild':
+        # REBUILD uses only LMstudio — no VRAM preparation needed
+        await _ensure_comfy_memory_free()
+        # pass
     else:
         await _ensure_comfy_memory_free()
 
@@ -212,25 +222,73 @@ async def _ensure_comfy_memory_free() -> None:
         print(f"[-] Failed to free ComfyUI memory: {e}")
 
 
-async def _vram_postflight() -> None:
-    """Unload all models from GPU after processing (sync code in executor)."""
+async def _vram_postflight(action: str = "rebuild") -> None:
+    """VRAM cleanup after processing — engine-specific.
+
+    Args:
+        action: The task type that was processed. Determines which engines to unload:
+            - 'rebuild': used LMstudio → only unload ComfyUI (preserve LMstudio)
+            - 'regenerate': used ComfyUI → only unload LMstudio (preserve ComfyUI)
+            - 'recreate': used both → unload all models
+    """
     try:
-        # Try to unload via ComfyUI first, then fall back to pipeline unloader
-        from pipeline.comfy_client import ComfyUIClient
+        if action == "rebuild":
+            # REBUILD uses only LMstudio — no VRAM cleanup needed.
+            # Do NOT touch ComfyUI, do NOT call unload_all().
+            print("[~] VRAM (rebuild): пропускаю — Rebuild использует только LMstudio.")
+            pass
 
-        comfy = ComfyUIClient(server_address=comfyui_server)
-        loaded = await _run_sync(comfy.get_loaded_models, 5)
-        if loaded:
-            print(f"[~] VRAM: {len(loaded)} моделей загружено. Выгружаю...")
-            await _run_sync(comfy.free_memory)
+        elif action == "regenerate":
+            # REGENERATE uses ComfyUI — only unload LMstudio models.
+            print("[~] VRAM (regenerate): выгружаю только LMstudio модели...")
+            from pipeline.lm_studio_client import LMStudioClient
+            from pipeline.model_unloader import ModelUnloader
 
-        # Also unload via pipeline model_unloader for safety
-        from pipeline.model_unloader import unload_all
-        await asyncio.to_thread(unload_all)
-        print("[+] VRAM: Все модели выгружены.")
+            lm_studio = LMStudioClient(
+                base_url=config.get("lm_studio_api_url", "http://127.0.0.1:1234"),
+                launch_path=config.get("lm_studio_path") if config.get("auto_start_lm_studio", True) else None,
+            )
+
+            available = await _run_sync(lm_studio.is_available, 2)
+            if available:
+                await asyncio.to_thread(ModelUnloader(lm_studio).free_vram)
+                print("[+] VRAM (regenerate): LMstudio модели выгружены.")
+            else:
+                print("[~] VRAM (regenerate): LMstudio не доступен, пропускаю.")
+            # Do NOT unload ComfyUI — it may be needed for next rebuild/recreate
+
+        elif action == "recreate":
+            # RECREATE uses both engines → unload everything
+            print("[~] VRAM (recreate): выгружаю все модели...")
+            from pipeline.comfy_client import ComfyUIClient
+            from pipeline.model_unloader import unload_all
+
+            comfy = ComfyUIClient(server_address=comfyui_server)
+            loaded = await _run_sync(comfy.get_loaded_models, 5)
+            if loaded:
+                print(f"[~] VRAM (recreate): {len(loaded)} моделей ComfyUI загружено. Выгружаю...")
+                await _run_sync(comfy.free_memory)
+
+            await asyncio.to_thread(unload_all)
+            print("[+] VRAM (recreate): Все модели выгружены.")
+
+        else:
+            # Unknown action — safe default: unload all
+            print(f"[~] VRAM (unknown action '{action}'): выгружаю все модели...")
+            from pipeline.comfy_client import ComfyUIClient
+            from pipeline.model_unloader import unload_all
+
+            comfy = ComfyUIClient(server_address=comfyui_server)
+            loaded = await _run_sync(comfy.get_loaded_models, 5)
+            if loaded:
+                print(f"[~] VRAM (unknown): {len(loaded)} моделей ComfyUI загружено. Выгружаю...")
+                await _run_sync(comfy.free_memory)
+
+            await asyncio.to_thread(unload_all)
+            print("[+] VRAM (unknown): Все модели выгружены.")
 
     except Exception as e:
-        print(f"[-] VRAM postflight error: {e}")
+        print(f"[-] VRAM postflight error for '{action}': {e}")
 
 
 async def _run_sync(func, *args):
@@ -278,16 +336,50 @@ async def _process_task(task: dict) -> None:
         try:
             async with lock:
                 if action == "rebuild":
-                    if shot_manager:
+                    print(f"[Queue] Starting rebuild for {episode}/shot_{shot_id}...", flush=True)
+                    # Use PromptRefactorer to optimize the prompt instead of rebuild_prompt
+                    from pipeline.prompt_refactorer import PromptRefactorer
+
+                    refactorer = PromptRefactorer(base_dir, config)
+                    model = params.get("model", config.get("web", {}).get("default_model", "flux2"))
+                    print(f"[Queue] Model: {model}, calling refactor_shot_prompt...", flush=True)
+                    
+                    # Call refactor_shot_prompt (synchronous, runs in thread pool)
+                    optimized_prompt = await asyncio.to_thread(
+                        refactorer.refactor_shot_prompt, shot_id, episode, model
+                    )
+                    print(f"[Queue] refactor_shot_prompt returned: {optimized_prompt is not None}", flush=True)
+
+                    if optimized_prompt:
+                        # Apply the refactored result to shot.json
                         success = await asyncio.to_thread(
-                            shot_manager.rebuild_prompt, shot_id, episode
+                            refactorer.apply_refactored_result, shot_id, episode, optimized_prompt
                         )
                         if success:
-                            shot = shot_serializer.load_shot_json(shots_dir, shot_id)
+                            print(f"[+] Queue: Rebuild successful. Prompt refactored for {shot_id}.")
+                            # Note: REBUILD no longer sets 'regenerate' status.
+                            # The prompt is updated in-place; user can manually trigger regeneration.
+                        else:
+                            print(f"[-] Queue: Failed to apply refactored prompt for {shot_id}.")
+                            await events.broadcast(shot_id, {
+                                "type": "error",
+                                "shot_id": shot_id,
+                                "message": f"Rebuild failed: could not save refactored prompt for shot {shot_id}"
+                            })
+                    else:
+                        success = False
+                        print(f"[-] Queue: Prompt refactoring failed for {shot_id}.")
+                        await events.broadcast(shot_id, {
+                            "type": "error",
+                            "shot_id": shot_id,
+                            "message": "Rebuild failed: LMstudio недоступен или не удалось оптимизировать промпт. Убедитесь, что модель загружена в LMstudio и API включён."
+                        })
 
                 elif action == "regenerate":
+                    print(f"[Queue] Starting regenerate for {episode}/shot_{shot_id}...", flush=True)
                     model = params.get("model", config.get("web", {}).get("default_model", "flux2"))
                     style = params.get("style", config.get("web", {}).get("default_style", ""))
+                    print(f"[Queue] Regenerate params: model={model}, style={style}", flush=True)
                     await events.broadcast(shot_id, {
                         "type": "progress",
                         "shot_id": shot_id,
@@ -299,9 +391,11 @@ async def _process_task(task: dict) -> None:
                         shot.setdefault("render_pipeline", {})["current_model"] = model
                         shot.setdefault("style", {})["profile_id"] = style
                         shot_serializer.save_shot_json(shots_dir, shot)
+                        print(f"[Queue] Calling _regenerate_with_params...", flush=True)
                         success = await asyncio.to_thread(
                             _regenerate_with_params, shot_id, episode, model, style
                         )
+                        print(f"[Queue] _regenerate_with_params returned: {success}", flush=True)
 
                 elif action == "recreate":
                     model = params.get("model", config.get("web", {}).get("default_model", "flux2"))
@@ -369,6 +463,12 @@ async def _process_task(task: dict) -> None:
             "shot_id": shot_id,
             "message": f"{action} failed — check pipeline logs"
         })
+        # Reset status in UI banner so it no longer shows "rebuild" etc.
+        await events.broadcast(shot_id, {
+            "type": "status_change",
+            "shot_id": shot_id,
+            "status": "complete"
+        })
         print(f"[-] {action} failed for {episode}/shot_{shot_id}")
 
 
@@ -384,19 +484,25 @@ def _regenerate_with_params(shot_id: str, episode: str, model: str, style: str) 
     Returns:
         True if successful.
     """
+    print(f"[_regenerate_with_params] Called: shot={shot_id}, model={model}, style={style}", flush=True)
     if not shot_manager:
+        print("[_regenerate_with_params] ERROR: shot_manager is None", flush=True)
         return False
 
     shots_dir = os.path.join(base_dir, "storyboard", "shots", episode)
     shot = shot_serializer.load_shot_json(shots_dir, shot_id)
     if not shot:
+        print(f"[_regenerate_with_params] ERROR: shot not found", flush=True)
         return False
 
     shot.setdefault("render_pipeline", {})["current_model"] = model
     shot.setdefault("style", {})["profile_id"] = style
     shot_serializer.save_shot_json(shots_dir, shot)
+    print(f"[_regenerate_with_params] Calling shot_manager.regenerate_image...", flush=True)
 
-    return shot_manager.regenerate_image(shot_id, episode, model=model, style=style)
+    result = shot_manager.regenerate_image(shot_id, episode, model=model, style=style)
+    print(f"[_regenerate_with_params] regenerate_image returned: {result}", flush=True)
+    return result
 
 
 async def _unload_models() -> None:

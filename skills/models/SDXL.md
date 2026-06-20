@@ -1,8 +1,7 @@
 ---
 name: sdxl-realvis-v50
 description: Optimized prompt builder for RealVisXL V50 Photorealistic model.
-agent: prompt_builder
-priority: critical
+source: "[[SDXL]]"
 ---
 # SDXL_REALVIS_V50_PROMPT_BUILDER_SKILL
 
@@ -65,3 +64,5 @@ Your final output must strictly return a raw, parsable JSON block with no extra 
 See shared rules: `prompts/shared/shot_sensitive_rules.md`
 
 Character rules apply to ALL models. Do NOT duplicate them here.
+
+> source: AI_Film_Factory_Sandbox/skills/models/SDXL

@@ -33,25 +33,37 @@ def load_prompt(relative_path: str, base_dir: str | None = None) -> str:
         The content of the file as a string, with YAML frontmatter stripped.
         Returns empty string if file not found.
     """
-    if base_dir is None:
-        # Auto-detect: climb up to find AI_Film_Factory_Sandbox/
-        base_dir = _find_project_root()
-
-    abs_path = os.path.normpath(os.path.join(base_dir, relative_path))
+    print(f"[load_prompt] Called with: {relative_path}", flush=True)
+    
+    # If path is already absolute, use it directly (skip _find_project_root)
+    if os.path.isabs(relative_path):
+        abs_path = os.path.normpath(relative_path)
+        print(f"[load_prompt] Path is absolute, using directly: {abs_path}", flush=True)
+    else:
+        if base_dir is None:
+            # Auto-detect: climb up to find AI_Film_Factory_Sandbox/
+            base_dir = _find_project_root()
+        print(f"[load_prompt] base_dir: {base_dir}", flush=True)
+        abs_path = os.path.normpath(os.path.join(base_dir, relative_path))
+        print(f"[load_prompt] abs_path: {abs_path}", flush=True)
 
     if not os.path.exists(abs_path):
         print(f"[-] load_prompt: file not found: {abs_path}")
         return ""
 
+    print(f"[load_prompt] File exists, reading...", flush=True)
     try:
         with open(abs_path, "r", encoding="utf-8") as f:
             content = f.read()
+        print(f"[load_prompt] Read {len(content)} bytes", flush=True)
     except Exception as e:
         print(f"[-] load_prompt: error reading {abs_path}: {e}")
         return ""
 
+    print(f"[load_prompt] Stripping frontmatter...", flush=True)
     # Strip YAML frontmatter if present
     content = re.sub(r"^---\s*\n.*?\n---\s*\n", "", content, flags=re.DOTALL).strip()
+    print(f"[load_prompt] Returning {len(content)} chars", flush=True)
     return content
 
 

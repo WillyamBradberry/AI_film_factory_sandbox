@@ -1,3 +1,6 @@
+---
+source: "[[Rules for FLUX.2-Klein-9B-FP8]]"
+---
 ## Word Limits
 - Scene action: max 60 words
 - Single character: max 80 words, do not change facial features: haircut, beard etc  

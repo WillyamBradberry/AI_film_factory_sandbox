@@ -19,6 +19,7 @@ CLI Usage:
 
 import os
 import sys
+import signal
 
 # Ensure the project root is on sys.path so the package imports work
 # when running this file directly as `python pipeline/server.py`.
@@ -29,6 +30,13 @@ if PROJECT_ROOT not in sys.path:
 import json
 import re
 import argparse
+
+# Graceful shutdown on Ctrl+C
+def _signal_handler(sig, frame):
+    print("\n[+] Received shutdown signal (Ctrl+C). Exiting...")
+    sys.exit(0)
+
+signal.signal(signal.SIGINT, _signal_handler)
 
 from pipeline.server_utils import load_config, extract_title_from_draft, extract_episode_number, sanitize_filename, draft_name_to_analysis_filename
 from pipeline.stages.stage_analysis import run_stage_analysis

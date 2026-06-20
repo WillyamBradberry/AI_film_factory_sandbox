@@ -22,17 +22,15 @@ import glob
 import uuid
 from typing import Optional
 
+import asyncio
+
 from pipeline.prompt_builder import PromptBuilder
+from pipeline.prompt_refactorer import PromptRefactorer
 from pipeline.comfy_client import ComfyUIClient
 from pipeline.style_loader import load_style_from_template
 from pipeline.server_utils import draft_name_to_analysis_filename
-from pipeline.shot_serializer import (
-    ShotStatus, save_shot_json, load_shot_json, load_all_shots,
-    ensure_status_field, migrate_md_to_json
-)
+from pipeline.shot_serializer import load_shot_json, save_shot_json, ensure_status_field, load_all_shots
 
-
-# Status constants
 STATUS_COMPLETE = "complete"
 STATUS_REBUILD = "rebuild"
 STATUS_REGENERATE = "regenerate"
@@ -178,6 +176,7 @@ class ShotManager:
         self.base_dir = base_dir
         self.config = config or {}
         self.prompt_builder = PromptBuilder(base_dir, config)
+        self.refactorer = PromptRefactorer(base_dir)
 
         # Lazy ComfyUI client init
         self._comfy: Optional[ComfyUIClient] = None
@@ -193,60 +192,41 @@ class ShotManager:
             )
         return self._comfy
 
-    def rebuild_prompt(self, shot_id: str, episode_folder: str) -> bool:
-        """Regenerate only the prompt for a shot.
-
-        Uses PromptBuilder to rebuild the final_prompt.
-        Updates the shot file in place.
-
-        Args:
-            shot_id: Shot ID to rebuild.
-            episode_folder: Episode folder name.
-
-        Returns:
-            True if successful.
+    async def rebuild_prompt(self, shot_id: str, episode_folder: str) -> bool:
+        """
+        Asynchronously parses the current shot configuration, adapts 
+        its text via prompt refactorer, and updates shot storage.
         """
         shots_dir = _episode_shots_dir(self.base_dir, episode_folder)
-        shot = self._load_single_shot(shots_dir, shot_id)
-
-        if not shot:
-            print(f"[-] [ShotManager] Shot {shot_id} not found in {episode_folder}")
+        shot_data = self._load_single_shot(shots_dir, shot_id)
+        if not shot_data:
+            print(f"[-] ShotManager: Failed to load shot metadata for {shot_id}")
             return False
 
-        print(f"[~] [ShotManager] Rebuilding prompt for shot {shot_id}...")
+        # Determine target pipeline model (fallback to flux2)
+        current_model = shot_data.get("render_pipeline", {}).get("current_model", "flux2")
 
-        # Load style block
-        target_style = self.config.get("target_style", "Terminator 1")
-        style_block = load_style_from_template(target_style)
-
+        # Execute AI Refactoring
         try:
-            new_prompt = self.prompt_builder.build_prompt(
-                shot_data=shot,
-                screenplay_characters=shot.get("main_characters", []),
-                screenplay_monsters=shot.get("enemies", []),
-                style_block=style_block,
-            )
+            optimized_prompt = await self.refactorer.refactor_shot_prompt(shot_id, episode_folder, current_model)
+            if not optimized_prompt:
+                print(f"[-] ShotManager: Prompt refactoring returned empty for {shot_id}")
+                return False
         except Exception as e:
-            print(f"[-] [ShotManager] Prompt rebuild failed for {shot_id}: {e}")
+            print(f"[-] ShotManager: AI refactoring failed for {shot_id}: {e}")
             return False
 
-        shot["final_prompt"] = new_prompt
+        # Apply structural changes to prompt object
+        if "prompt" not in shot_data:
+            shot_data["prompt"] = {}
 
-        # Also update v2 prompt block
-        if "prompt" not in shot:
-            shot["prompt"] = {"generated": "", "edited": "", "active": "generated"}
-        shot["prompt"]["generated"] = new_prompt
+        shot_data["prompt"]["generated"] = optimized_prompt
+        shot_data["prompt"]["active"] = "generated"
+        shot_data["status"] = "regenerate" # Queue for rendering automatically
 
-        # Update status: rebuild → regenerate (needs new image)
-        if shot.get("status") == STATUS_REBUILD:
-            shot["status"] = STATUS_REGENERATE
-
-        self._save_shot(shots_dir, shot)
-
-        # Also update .md card if it exists
-        self._update_md_card(shots_dir, shot)
-
-        print(f"[+] [ShotManager] Prompt rebuilt for shot {shot_id}")
+        # Save back to shot.json
+        self._save_shot(shots_dir, shot_data)
+        print(f"[+] ShotManager: Shot {shot_id} successfully rebuilt for {current_model}.")
         return True
 
     def regenerate_image(self, shot_id: str, episode_folder: str,
@@ -266,6 +246,7 @@ class ShotManager:
         Returns:
             True if successful.
         """
+        print(f"[ShotManager] regenerate_image called: shot={shot_id}, model={model}, style={style}", flush=True)
         shots_dir = _episode_shots_dir(self.base_dir, episode_folder)
         shot = self._load_single_shot(shots_dir, shot_id)
 
@@ -284,12 +265,15 @@ class ShotManager:
             return False
 
         print(f"[~] [ShotManager] Regenerating image for shot {shot_id}...")
+        print(f"[ShotManager] Final prompt length: {len(final_prompt)}", flush=True)
 
         # Use provided model/style or fall back to shot config
         if model is None:
             model = shot.get("render_pipeline", {}).get("current_model", "flux2")
         if style is None:
             style = shot.get("style", {}).get("profile_id", "silhouette")
+
+        print(f"[ShotManager] Using model={model}, style={style}", flush=True)
 
         # Generate a unique filename for this regeneration.
         # We keep the base name + model/style tag for readability, but append a UUID suffix
@@ -301,10 +285,13 @@ class ShotManager:
         img_filename = f"shot_{shot_id}{suffix_tag}_regen_{regen_uuid}.png"
         img_path = os.path.join(shots_dir, img_filename)
 
+        print(f"[ShotManager] Output path: {img_path}", flush=True)
+
         # Load style block using style_loader
         # Map style profile to a style template name
         try:
             style_block = load_style_from_template(style)
+            print(f"[ShotManager] Style block loaded, keys: {list(style_block.keys()) if isinstance(style_block, dict) else 'N/A'}", flush=True)
         except Exception:
             print(f"[~] [ShotManager] Style '{style}' not found, using default")
             style_block = load_style_from_template(self.config.get("target_style", "Terminator 1"))
@@ -313,6 +300,9 @@ class ShotManager:
         model_filename = self.config.get("graphics_model", TARGET_GRAPHICS_MODEL)
         if model == "sdxl":
             model_filename = self.config.get("sdxl_model", "realvisxl_v50.safetensors")
+
+        print(f"[ShotManager] Model filename: {model_filename}", flush=True)
+        print(f"[ShotManager] Calling ComfyUI generate_image...", flush=True)
 
         # Generate
         gen_result = self.comfy.generate_image(
@@ -350,7 +340,7 @@ class ShotManager:
         print(f"[+] [ShotManager] Image regenerated for shot {shot_id} (model={model}, style={style})")
         return True
 
-    def recreate_shot(self, shot_id: str, episode_folder: str,
+    async def recreate_shot(self, shot_id: str, episode_folder: str,
                        model: Optional[str] = None,
                        style: Optional[str] = None) -> bool:
         """Full recreate: rebuild prompt + regenerate image.
@@ -377,7 +367,7 @@ class ShotManager:
                     shot.setdefault("style", {})["profile_id"] = style
                 self._save_shot(shots_dir, shot)
 
-        if not self.rebuild_prompt(shot_id, episode_folder):
+        if not await self.rebuild_prompt(shot_id, episode_folder):
             return False
         if not self.regenerate_image(shot_id, episode_folder, model=model, style=style):
             return False
@@ -393,7 +383,7 @@ class ShotManager:
         print(f"[+] [ShotManager] Shot {shot_id} fully recreated")
         return True
 
-    def checkup(self, episode_folder: str) -> dict[str, int]:
+    async def checkup(self, episode_folder: str) -> dict[str, int]:
         """Scan all shots by status and auto-trigger rebuild/regenerate/recreate.
 
         Args:
@@ -422,7 +412,7 @@ class ShotManager:
 
             if status == STATUS_REBUILD:
                 counts["rebuild"] += 1
-                success = self.rebuild_prompt(sid, episode_folder)
+                success = await self.rebuild_prompt(sid, episode_folder)
                 if success:
                     print(f"  [✓] Shot {sid}: rebuild → regenerate (needs image)")
                     # Status is now REGENERATE
