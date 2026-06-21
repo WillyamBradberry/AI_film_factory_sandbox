@@ -54,11 +54,35 @@
 - [x] Grid sort order (numeric sort with fallback)
 - [x] Regenerate works after server restart (.pyc cache fix)
 
+### Phase 7: Code Organization & Refactoring ✅ COMPLETED
+- [x] detail.js split from ~1226 lines into 4 focused files
+- [x] bindEvents() decomposed into 7 logical sub-methods
+- [x] All files under 600 lines (325, 370, 514, 192)
+- [x] Script load order updated in index.html
+- [x] Memory Bank updated (activeContext.md, progress.md)
+
+### Phase 8: Thumbnail Strip & Multi-Image Navigation ✅ COMPLETED
+- [x] Backend: /api/shots/{episode}/{shot_id}/images endpoint
+- [x] Backend: _scan_image_directory() with file_prefix filtering
+- [x] Backend: Exclude thumbnail files from results
+- [x] Frontend: api.js listShotImages() method
+- [x] Frontend: detail.js merges JSON + API images
+- [x] Frontend: detail.css connected in index.html
+- [x] Grid view: Dot strip overlay on card images
+- [x] Grid view: Mouse move navigation (left↔right)
+- [x] Grid view: Click on dots switches frames
+- [x] Grid view: Fixed card lookup bug (_loadCardImages ID mismatch)
+- [x] Grid view: Info button "?" replaces full-card hover overlay
+- [x] Detail view: Thumbnail strip under main image (centered)
+- [x] Detail view: Removed arrow buttons, kept dots only
+- [x] Detail view: Mouse move over strip navigates frames
+- [x] Detail view: Click on thumbnails/dots switches image
+
 ## Current Roadmap
 
-1. **Phase 7**: Image Generation Pipeline Integration
-2. **Phase 8**: Advanced Entity Management
-3. **Phase 9**: Deployment & Production Readiness
+1. **Phase 8**: Image Generation Pipeline Integration
+2. **Phase 9**: Advanced Entity Management
+3. **Phase 10**: Deployment & Production Readiness
 
 ## Refactoring Progress
 
@@ -84,6 +108,21 @@
   - [x] Regenerate button works (imports restored, .pyc cache cleared)
   - [x] User testing passed
 
+### Specification 5: detail.js Code Organization ✅ COMPLETED
+- **Status**: Refactored 2026-06-21
+- **Target Files**:
+  - `web_app/static/js/detail.js` — core class (325 lines)
+  - `web_app/static/js/detail-renderers.js` — all render* methods (370 lines)
+  - `web_app/static/js/detail-events.js` — all event binding (514 lines)
+  - `web_app/static/js/detail-entity-manager.js` — entity manager modal (192 lines)
+  - `web_app/static/index.html` — updated script load order
+- **Deliverables**:
+  - [x] No file exceeds 600 lines
+  - [x] Core detail.js is ~200-300 lines (325)
+  - [x] bindEvents() split into 7 sub-methods
+  - [x] No functionality regression
+  - [x] Memory Bank updated
+
 ### Technical Debt: Prompt Extraction Logic
 - **Old implementation** (removed): Simple split by `\n\n` + regex — failed on complex LLM outputs
 - **New implementation** (current): Multi-step extraction with JSON parsing, marker detection, noise removal
@@ -98,9 +137,10 @@
 | Phase | Status | Started | Completed | Notes |
 |-------|--------|---------|-----------|-------|
 | Memory Bank Init | ✅ Done | 2026-06-19 | 2026-06-20 | Core docs filled from PROJECT_MATRIX.md |
+| detail.js Code Organization | ✅ Done | 2026-06-21 | 2026-06-21 | Split into 4 files, all <600 lines |
 | Deep Review | ⏳ Pending | - | - | Next session |
 | Refactoring Plan | ⏳ Pending | - | - | After deep review |
 
 ---
 
-*Last updated: 2026-06-20 (Memory Bank consolidation)*
+*Last updated: 2026-06-21 (detail.js refactoring)*

@@ -1,24 +1,62 @@
 # Active Context — AI Film Factory
 
-## Current Session Status (2026-06-20)
+## Current Session Status (2026-06-21)
 
 ### Completed Work
 
-1-28. (All previous bug fixes remain)
+1-29. (All previous work remains)
 
-29. **Resolved: Regenerate now works after server restart**
-    - Error "name 'load_shot_json' is not defined" was caused by stale Python bytecode cache (.pyc)
-    - Import was present in shot_manager.py all along
-    - Solution: Full server restart (Ctrl+C → python pipeline/server.py --app)
-    - Regenerate button now works correctly
+30. **Refactored detail.js — split into 4 focused files**
+    - Original `detail.js` was ~1226 lines (refactor candidate threshold)
+    - Split into 4 files using prototype augmentation (no ES Modules in project)
+    - `bindEvents()` decomposed into 7 logical sub-methods
+    - No behavioral changes — all public API preserved
+
+31. **Thumbnail Strip & Multi-Image Navigation (Phase 8)**
+    - Backend: `/api/shots/{episode}/{shot_id}/images` endpoint scans render_pipeline + fallback dirs
+    - Backend: `_scan_image_directory()` with `file_prefix` filtering per shot
+    - Backend: Excludes `_thumb.` files from results
+    - Frontend: `api.js` — added `listShotImages()` method
+    - Frontend: `detail.js` — merges JSON-referenced images with API-discovered images
+    - Frontend: `detail.css` — connected in `index.html`
+    - Grid view: Dot strip overlay on card images (bottom of thumbnail)
+    - Grid view: Mouse move navigation (left↔right switches frames)
+    - Grid view: Click on dots also switches frames
+    - Grid view: Info button "?" in bottom-right corner (replaces full-card hover overlay)
+    - Grid view: Info overlay appears only on "?" button hover
+    - Detail view: Thumbnail strip under main image (centered, scrollable)
+    - Detail view: Removed arrow buttons, kept dots only
+    - Detail view: Mouse move over thumbnail strip navigates frames
+    - Detail view: Click on thumbnails or dots switches main image
+
+### File Size Summary
+
+| File | Lines | Responsibility |
+|------|-------|----------------|
+| `detail.js` | 325 | Core class: lifecycle, render orchestration, utilities |
+| `detail-renderers.js` | 370 | All `render*()` HTML builder methods |
+| `detail-events.js` | 514 | All event binding, split into `_bind*()` sub-methods |
+| `detail-entity-manager.js` | 192 | `openEntityManager()` modal + `loadCharacterDropdowns()` |
+
+### Script Load Order (index.html)
+
+```
+api.js → grid.js → detail-renderers.js → detail-events.js → detail-entity-manager.js → detail.js → ws.js
+```
+
+### bindEvents() Sub-methods
+
+- `_bindThumbnailEvents()` — prev/next, dots, thumbnail clicks
+- `_bindHeaderActionEvents()` — Rebuild, Regenerate buttons
+- `_bindPromptEvents()` — tab switching, save, copy
+- `_bindCharacterEvents()` — remove/add characters, dropdowns
+- `_bindStyleEvents()` — save style, refresh styles
+- `_bindMetadataEvents()` — save metadata
+- `_bindActionEvents()` — approve, archive, manage entities, stage tabs
 
 ### Current State
 
-All bugs fixed. All features working:
-- Rebuild: sends data to LLM, extracts clean prompt, saves to shot.json
-- Regenerate: calls ComfyUI, generates image, updates shot.json
-- Ctrl+C: graceful shutdown
-- Status reset: completes after successful operations
+All features working. Codebase now organized with clear file boundaries.
 
 ### Next Steps
 
@@ -79,4 +117,4 @@ Bug fixes for Web UI (v3 — all root causes fixed):
 
 ---
 
-*Last updated: 2026-06-20 (Memory Bank consolidation)*
+*Last updated: 2026-06-21 (detail.js refactoring)*

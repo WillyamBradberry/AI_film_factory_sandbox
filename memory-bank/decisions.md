@@ -88,6 +88,23 @@
 - ✅ Consistent name handling across pipeline
 - ⚠️ Manual maintenance of transliteration rules
 
+## ADR-009: Multi-Image Navigation Pattern (Thumbnail Strip)
+
+**Status**: Accepted  
+**Date**: 2026-06-21  
+**Context**: Shots can have multiple generated images (Stage A, Stage B, variants), but UI only showed one image. Users needed a way to browse all variants.
+**Decision**: 
+- Backend: `/api/shots/{episode}/{shot_id}/images` endpoint scans `render_pipeline/` + fallback to `storyboard/shots/`
+- Backend: `file_prefix` filtering ensures only images for the current shot are returned
+- Frontend: Dot strip overlay on grid cards + mouse move navigation
+- Frontend: Centered thumbnail strip under main image in detail view
+- Grid view: "?" info button instead of full-card hover overlay (cleaner UX)
+**Consequences**:
+- ✅ Users can browse all generated variants without leaving grid/detail views
+- ✅ Mouse navigation provides intuitive frame switching
+- ✅ Backend scanning is flexible (render_pipeline or fallback directories)
+- ⚠️ Additional API calls per shot (mitigated by caching in browser)
+
 ---
 
 *Last updated: 2026-06-20 (Memory Bank consolidation)*

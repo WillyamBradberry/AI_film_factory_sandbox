@@ -425,6 +425,269 @@ async def batch_regenerate(request: Request, params: BatchRegenerateParams):
     })
 
 
+# --- Image listing endpoint ---
+
+def _extract_png_metadata(image_path: str) -> dict | None:
+    """Extract metadata from a PNG image's tEXt chunks using Pillow.
+    
+    Returns a dict of metadata key-value pairs (e.g., prompt, seed, negative_prompt),
+    or None if extraction fails or Pillow is unavailable.
+    """
+    try:
+        from PIL import Image
+        img = Image.open(image_path)
+        # Pillow stores tEXt chunks in img.info dictionary
+        text_data = img.info.get('parameters', '') or img.info.get('prompt', '') or ''
+        
+        metadata = {}
+        
+        # Try to extract from PNGOUT / automatic1111 style metadata (key:value lines)
+        if text_data:
+            for line in text_data.split('\n'):
+                line = line.strip()
+                if ':' in line:
+                    key, _, value = line.partition(':')
+                    key = key.strip().lower().replace(' ', '_')
+                    value = value.strip()
+                    if key and value:
+                        metadata[key] = value
+        
+        # Also read raw tEXt chunks from img.info for additional fields
+        for key, value in img.info.items():
+            if key not in ('parameters', 'prompt', 'dpi'):
+                if isinstance(value, bytes):
+                    try:
+                        value = value.decode('utf-8', errors='replace')
+                    except Exception:
+                        continue
+                if isinstance(value, str) and value.strip():
+                    metadata[key.lower().replace(' ', '_')] = value.strip()
+        
+        # Try to convert seed to int if present
+        if 'seed' in metadata:
+            try:
+                metadata['seed'] = int(metadata['seed'])
+            except (ValueError, TypeError):
+                pass
+        
+        # Parse parameters string from Automatic1111 / ComfyUI style
+        if 'parameters' in metadata:
+            params = metadata.pop('parameters')
+            # Common format: "prompt text\nNegative prompt: neg text\nSteps: 20, Seed: 1234, ..."
+            parts = params.split('\n')
+            if parts:
+                # First line is usually the prompt
+                metadata['prompt'] = parts[0].strip()
+                for part in parts[1:]:
+                    part = part.strip()
+                    if part.lower().startswith('negative prompt:'):
+                        metadata['negative_prompt'] = part[len('negative prompt:'):].strip()
+                    elif ':' in part:
+                        kv = part.split(':', 1)
+                        key = kv[0].strip().lower().replace(' ', '_')
+                        val = kv[1].strip()
+                        metadata[key] = val
+        
+        img.close()
+        return metadata if metadata else None
+        
+    except ImportError:
+        # Pillow not available — fall back to manual tEXt reading
+        return _extract_png_metadata_fallback(image_path)
+    except Exception:
+        return None
+
+
+def _extract_png_metadata_fallback(image_path: str) -> dict | None:
+    """Fallback: extract metadata from PNG tEXt chunks manually (no Pillow)."""
+    try:
+        with open(image_path, 'rb') as fp:
+            header = fp.read(8)
+            if header[:4] != b'\x89PNG':
+                return None
+            
+            metadata = {}
+            while True:
+                length_bytes = fp.read(4)
+                if len(length_bytes) < 4:
+                    break
+                chunk_length = int.from_bytes(length_bytes, 'big')
+                chunk_type = fp.read(4)
+                if len(chunk_type) < 4:
+                    break
+                
+                if chunk_type == b'tEXt':
+                    chunk_data = fp.read(chunk_length)
+                    null_pos = chunk_data.find(b'\x00')
+                    if null_pos != -1:
+                        key = chunk_data[:null_pos].decode('latin-1', errors='ignore').strip()
+                        val = chunk_data[null_pos + 1:].decode('latin-1', errors='replace').strip()
+                        metadata[key] = val
+                    fp.read(4)  # CRC
+                else:
+                    fp.seek(chunk_length + 4, 1)  # Skip data + CRC
+        return metadata if metadata else None
+    except Exception:
+        return None
+
+
+def _scan_image_directory(directory: str, episode: str, request: Request, base_dir: str = None, file_prefix: str = None) -> list[dict]:
+    """Scan a directory for valid image files and return image info dicts.
+    
+    Each returned dict contains: id, filename, path, url, thumbnail_url,
+    is_stage_a, and metadata.
+    
+    Args:
+        directory: Directory to scan
+        episode: Episode ID
+        request: FastAPI request object
+        base_dir: Base directory for relative path calculation (default: render_pipeline/<episode>)
+        file_prefix: Optional prefix to filter files (e.g. "shot_1_" to only get images for shot 1)
+    """
+    images = []
+    if not os.path.isdir(directory):
+        return images
+    
+    valid_exts = ('.png', '.jpg', '.jpeg')
+    
+    try:
+        entries = os.listdir(directory)
+    except PermissionError:
+        return images
+    
+    # Determine the base directory for relative path calculation
+    if base_dir is None:
+        base_dir = os.path.join(request.app.state.project_root, "render_pipeline", episode)
+    
+    # Check if we're in fallback mode (scanning storyboard/shots/<episode>/ directly)
+    is_fallback = os.path.normpath(base_dir) == os.path.normpath(os.path.join(request.app.state.project_root, "storyboard", "shots", episode))
+    
+    for filename in sorted(entries, key=lambda f: os.path.getmtime(os.path.join(directory, f)) if os.path.isfile(os.path.join(directory, f)) else 0):
+        if filename.startswith('.') or filename.startswith('_'):
+            continue
+        
+        # Skip thumbnail files
+        if '_thumb.' in filename.lower():
+            continue
+        
+        # If file_prefix is set, only include files matching that prefix
+        if file_prefix and not filename.startswith(file_prefix):
+            continue
+        
+        ext = os.path.splitext(filename)[1].lower()
+        if ext not in valid_exts:
+            continue
+        
+        full_path = os.path.join(directory, filename)
+        if not os.path.isfile(full_path):
+            continue
+        
+        file_id = os.path.splitext(filename)[0]
+        
+        # For fallback mode, use just the filename in the URL
+        # For render_pipeline mode, use the relative path from base_dir
+        if is_fallback:
+            rel_path = filename
+            is_stage_a = False
+        else:
+            rel_path = os.path.relpath(full_path, base_dir)
+            is_stage_a = "stage_a_blocking" in rel_path
+        
+        # Build URL and thumbnail URL
+        url = f"/shots-media/{episode}/{rel_path.replace(os.sep, '/')}"
+        thumb_url = f"/shots-media/{episode}/{_thumb_name(filename)}"
+        
+        # Add cache buster
+        url = _add_cache_buster(url, full_path)
+        thumb_url = _add_cache_buster(thumb_url, full_path)
+        
+        # Extract metadata for PNGs
+        metadata = None
+        if ext == '.png':
+            metadata = _extract_png_metadata(full_path)
+        
+        images.append({
+            "id": file_id,
+            "filename": filename,
+            "path": rel_path.replace(os.sep, '/'),
+            "url": url,
+            "thumbnail_url": thumb_url,
+            "is_stage_a": is_stage_a,
+            "metadata": metadata,
+        })
+    
+    # Sort by mtime (oldest first)
+    sort_dir = base_dir if not is_fallback else directory
+    images.sort(key=lambda img: os.path.getmtime(os.path.join(
+        sort_dir,
+        img["path"].replace('/', os.sep)
+    )) if os.path.exists(os.path.join(
+        sort_dir,
+        img["path"].replace('/', os.sep)
+    )) else 0)
+    
+    return images
+
+
+@router.get("/shots/{episode}/{shot_id}/images")
+async def list_shot_images(episode: str, shot_id: str, request: Request):
+    """List all images generated for a specific shot.
+    
+    Scans render_pipeline/<episode>/stage_a_blocking/<shot_id>/ and
+    render_pipeline/<episode>/stage_b_final/<shot_id>/ for image files.
+    Falls back to shots-media/<episode>/ if render pipeline dirs don't exist.
+    
+    Returns JSON array of image info objects with:
+    - id: unique identifier (filename without extension)
+    - filename: full filename
+    - path: relative path for URL construction
+    - url: full API URL to the image
+    - thumbnail_url: URL to a thumbnail/small preview version
+    - is_stage_a: boolean indicating if this is from Stage A (blocking)
+    - metadata: extracted PNG metadata if available, null otherwise
+    """
+    project_root = request.app.state.project_root
+    episode_dir = os.path.join(project_root, "render_pipeline", episode)
+    
+    # 1. Validate episode exists (check episode dir or shots dir)
+    shots_dir = _get_episode_dir(request, episode)
+    if not os.path.isdir(shots_dir):
+        raise HTTPException(status_code=404, detail=f"Episode {episode} not found")
+    
+    # 2. Validate shot exists
+    shot = load_shot_json(shots_dir, shot_id)
+    if shot is None:
+        raise HTTPException(status_code=404, detail=f"Shot {shot_id} not found in {episode}")
+    
+    images = []
+    
+    # 3. Scan render_pipeline directories
+    stage_a_dir = os.path.join(episode_dir, "stage_a_blocking", shot_id)
+    stage_b_dir = os.path.join(episode_dir, "stage_b_final", shot_id)
+    
+    if os.path.isdir(episode_dir):
+        # Scan Stage A (blocking)
+        images.extend(_scan_image_directory(stage_a_dir, episode, request))
+        # Scan Stage B (final)
+        images.extend(_scan_image_directory(stage_b_dir, episode, request))
+    
+    # 4. Fallback: also scan storyboard/shots/<episode>/ for generated images
+    if not images:
+        fallback_dir = os.path.join(project_root, "storyboard", "shots", episode)
+        if os.path.isdir(fallback_dir):
+            # Filter by shot_id prefix to only get images for this shot
+            file_prefix = f"shot_{shot_id}_"
+            images.extend(_scan_image_directory(fallback_dir, episode, request, base_dir=fallback_dir, file_prefix=file_prefix))
+    
+    # 5. Return sorted list
+    return JSONResponse(status_code=200, content={
+        "shot_id": shot_id,
+        "episode_id": episode,
+        "images": images,
+        "total": len(images)
+    })
+
+
 # --- Internal helpers ---
 
 def _thumb_name(image_file: str) -> str:

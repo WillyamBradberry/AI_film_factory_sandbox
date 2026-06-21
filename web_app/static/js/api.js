@@ -57,6 +57,10 @@ class API {
         return this.request('GET', `/api/shot/${encodeURIComponent(episode)}/${encodeURIComponent(shotId)}`);
     }
 
+    async listShotImages(episode, shotId) {
+        return this.request('GET', `/api/shots/${encodeURIComponent(episode)}/${encodeURIComponent(shotId)}/images`);
+    }
+
     // --- PATCH endpoints ---
     async updatePrompt(episode, shotId, data) {
         return this.request('PATCH', `/api/shot/${encodeURIComponent(episode)}/${encodeURIComponent(shotId)}/prompt`, data);

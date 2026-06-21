@@ -8,6 +8,7 @@
  *   - Status badges
  *   - Episode selector integration
  *   - Filter by state, character, location
+ *   - Dot strip overlay + mouse navigation for multi-image shots
  */
 
 class GridView {
@@ -121,10 +122,42 @@ class GridView {
             this.observer.observe(card);
         });
 
+        // Init dot strip navigation for each card
+        this.container.querySelectorAll('.shot-card').forEach(card => {
+            this._initCardDotNav(card);
+        });
+
         // Re-apply active progress indicators so they survive the re-render.
         if (typeof progressSocket !== 'undefined' && progressSocket) {
             progressSocket.onGridRerendered();
         }
+    }
+
+    /**
+     * Initialize dot strip navigation on a card (mouse move = frame switching).
+     */
+    _initCardDotNav(card) {
+        const imgArea = card.querySelector('.card-image-area');
+        const dotsContainer = card.querySelector('.card-dots');
+        const images = card._cardImages;
+        if (!images || images.length < 2) return;
+
+        // Mouse move over the image area
+        imgArea?.addEventListener('mousemove', (e) => {
+            const rect = imgArea.getBoundingClientRect();
+            const x = e.clientX - rect.left;
+            const pct = x / rect.width;
+            const idx = Math.min(Math.floor(pct * images.length), images.length - 1);
+            _updateCardImage(card, idx);
+        });
+
+        // Click on dots also changes frame
+        dotsContainer?.addEventListener('click', (e) => {
+            const dot = e.target.closest('.card-dot');
+            if (!dot) return;
+            const idx = parseInt(dot.dataset.index);
+            _updateCardImage(card, idx);
+        });
     }
 
     /**
@@ -136,7 +169,6 @@ class GridView {
         let thumbUrl = shot.thumbnail_url || '';
 
         // The server provides mtime-based cache busters via _add_cache_buster().
-        // If the URL has no query string yet (e.g., missing thumbnail field), add one to prevent caching.
         if (thumbUrl && !thumbUrl.includes('?')) {
             thumbUrl += '?v=0';
         }
@@ -155,8 +187,6 @@ class GridView {
         const progressState = (typeof progressSocket !== 'undefined' && progressSocket)
             ? progressSocket.getGenerationState(String(shot.shot_id))
             : null;
-        // Only show generating overlay if we have active WebSocket progress data.
-        // Do NOT rely on shot.status alone — that data may be stale after page reload.
         const isGenerating = !!progressState;
         const generatingOverlay = isGenerating ? `
             <div class="progress-overlay absolute inset-0 bg-black/20 flex items-center justify-center pointer-events-none">
@@ -177,33 +207,46 @@ class GridView {
             `<span class="px-2 py-0.5 rounded bg-red-900 text-red-200 text-xs">#${e}</span>`
         ).join('');
 
+        // Preload all images for this shot (async, non-blocking)
+        const cardId = `card-${shot.shot_id}-${Date.now()}`;
+        setTimeout(() => this._loadCardImages(cardId, shot), 0);
+
         return `
             <div class="shot-card group relative rounded-lg overflow-hidden bg-dark-800 hover:ring-2 hover:ring-blue-500 cursor-pointer"
                  data-uuid="${shot.uuid || ''}"
                  data-shot-id="${shot.shot_id}"
                  data-episode="${this.currentEpisode}">
 
-                ${thumbUrl ? `
-                    <img src="${thumbUrl}"
-                         class="w-full h-auto object-cover aspect-video bg-dark-700"
-                         alt="${title}"
-                         loading="lazy">
-                ` : `
-                    <div class="w-full aspect-video bg-dark-700 flex items-center justify-center text-gray-600 text-sm">
-                        No image
+                <div class="card-image-area relative w-full aspect-video bg-dark-700">
+                    ${thumbUrl ? `
+                        <img id="${cardId}-img" src="${thumbUrl}"
+                             class="w-full h-full object-cover"
+                             alt="${title}"
+                             loading="lazy">
+                    ` : `
+                        <div class="w-full h-full flex items-center justify-center text-gray-600 text-sm">
+                            No image
+                        </div>
+                    `}
+
+                    <!-- Status badge -->
+                    ${statusBadge}
+
+                    <!-- State badge -->
+                    <div class="absolute top-2 left-2 px-2 py-1 text-xs rounded
+                        ${state === 'approved' ? 'bg-green-700 text-green-200' :
+                          state === 'generated' ? 'bg-blue-700 text-blue-200' :
+                          state === 'archived' ? 'bg-gray-700 text-gray-400' :
+                          'bg-yellow-700 text-yellow-200'} status-badge">
+                        ${state}
                     </div>
-                `}
 
-                <!-- Status badge -->
-                ${statusBadge}
+                    ${generatingOverlay}
 
-                <!-- State badge -->
-                <div class="absolute top-2 left-2 px-2 py-1 text-xs rounded
-                    ${state === 'approved' ? 'bg-green-700 text-green-200' :
-                      state === 'generated' ? 'bg-blue-700 text-blue-200' :
-                      state === 'archived' ? 'bg-gray-700 text-gray-400' :
-                      'bg-yellow-700 text-yellow-200'} status-badge">
-                    ${state}
+                    <!-- Dot strip (overlaid at bottom of image) -->
+                    <div class="card-dots absolute bottom-1 left-0 right-0 flex justify-center gap-1.5 px-2 py-1">
+                        <span class="card-dot active" data-index="0"></span>
+                    </div>
                 </div>
 
                 <!-- Info bar -->
@@ -212,8 +255,14 @@ class GridView {
                     <div class="text-xs text-gray-400 truncate">${title}</div>
                 </div>
 
-                <!-- Hover overlay -->
-                <div class="absolute inset-0 bg-black/85 opacity-0 group-hover:opacity-100 transition-opacity p-4 flex flex-col justify-center pointer-events-none">
+                <!-- Info button (bottom-right corner) -->
+                <button class="info-btn absolute bottom-2 right-2 w-6 h-6 rounded-full bg-dark-900/80 text-white text-xs font-bold hover:bg-blue-600 transition-colors"
+                        title="Shot info">
+                    ?
+                </button>
+
+                <!-- Hover overlay (appears on info button hover) -->
+                <div class="info-overlay absolute bottom-8 right-2 bg-dark-900/95 border border-dark-600 rounded-lg p-3 opacity-0 pointer-events-none transition-opacity z-10 w-48 shadow-xl">
                     ${charTags || enemyTags ? `
                         <div class="text-xs text-gray-300 mb-1">Characters:</div>
                         <div class="flex flex-wrap gap-1 mb-2">
@@ -227,6 +276,39 @@ class GridView {
                 </div>
             </div>
         `;
+    }
+
+    /**
+     * Load all images for a card and setup dot nav.
+     */
+    async _loadCardImages(cardId, shot) {
+        if (!this.currentEpisode) return;
+        try {
+            const result = await api.listShotImages(this.currentEpisode, shot.shot_id);
+            if (!result.images || result.images.length < 2) return;
+
+            const images = result.images;
+            const card = document.getElementById(`${cardId}-img`)?.closest('.shot-card');
+            if (!card) return;
+
+            // Store images on the card
+            card._cardImages = images;
+
+            // Update dots container
+            const dotsContainer = card.querySelector('.card-dots');
+            if (dotsContainer) {
+                let dotsHtml = '';
+                images.forEach((_, i) => {
+                    dotsHtml += `<span class="card-dot ${i === 0 ? 'active' : ''}" data-index="${i}"></span>`;
+                });
+                dotsContainer.innerHTML = dotsHtml;
+            }
+
+            // Init nav
+            this._initCardDotNav(card);
+        } catch (err) {
+            // silently ignore — single image only
+        }
     }
 
     /**
@@ -279,6 +361,22 @@ class GridView {
             </div>
         `;
     }
+}
+
+/**
+ * Update a card's displayed image to a specific index.
+ */
+function _updateCardImage(card, idx) {
+    const images = card._cardImages;
+    if (!images || !images[idx]) return;
+    const img = card.querySelector('.card-image-area img');
+    if (!img) return;
+    img.src = images[idx].url;
+
+    // Update dots
+    card.querySelectorAll('.card-dot').forEach(dot => {
+        dot.classList.toggle('active', parseInt(dot.dataset.index) === idx);
+    });
 }
 
 // Global instance
