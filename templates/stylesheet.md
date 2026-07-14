@@ -10,3 +10,8 @@ Feature film storyboard drawing, development sketch. Loose yet confident pencil 
 [Look]: Cinematic graphic novel illustration, Grand Theft Auto vector-art aesthetic. Bold contours, clean inked linework, polished cel-shading with painterly refinement. Graphic shapes, stylized realism.
 [Lighting & Color]: Dramatic cinematic lighting with high local contrast, strong golden rim light, deep shadow shapes. Vibrant orange and teal color palette, warm highlights against cool shadows.
 ```
+
+[!Cinematic style]+
+```
+Cinematic realistic action photography, dramatic volumetric light,Shot on Hasselblad X2D, 20mm lens, f/2.8, natural lighting
+```
